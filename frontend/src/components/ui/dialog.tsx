@@ -1,10 +1,15 @@
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { createPortal } from "react-dom";
 
 // Project-local shadcn-style primitives, based on Radix Dialog.
 export const Root = DialogPrimitive.Root;
-export const Portal = DialogPrimitive.Portal;
+export const Trigger = DialogPrimitive.Trigger;
 export const Close = DialogPrimitive.Close;
+
+export function Portal({ children }: { children: React.ReactNode }) {
+  return createPortal(children, document.body);
+}
 
 export const Overlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,

@@ -15,6 +15,8 @@ import {
 import * as Dialog from "./components/ui/dialog";
 import { Badge, Button, Card, Empty, ErrorNotice, Field, Input, Select, Status } from "./components/ui/primitives";
 import Overview from "./Overview";
+import ProjectSearch from "./ProjectSearch";
+import { DepartmentOverview, SidebarProgress } from "./WorkspaceInsights";
 import {
   ArrowDownUp,
   Building2,
@@ -140,17 +142,16 @@ function DialogFrame({
   drawerSummary?: ReactNode;
   wide?: boolean;
 }) {
+  const [open, setOpen] = useState(true);
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
+    <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Overlay className={drawer ? "drawer-overlay" : "overlay"} />
         <Dialog.Content
           className={drawer ? "drawer" : `modal ${wide ? "modal-wide" : ""}`}
+          onCloseAutoFocus={() => {
+            if (!open) onClose();
+          }}
           {...(!subtitle ? { "aria-describedby": undefined } : {})}
         >
           <header className={drawer ? "drawer-header" : undefined}>
@@ -167,7 +168,7 @@ function DialogFrame({
               </div>
               <Dialog.Close asChild>
                 <button
-                  className="icon-button"
+                  className="icon-button dialog-close"
                   aria-label={drawer ? "关闭详情" : "关闭"}
                 >
                   <X size={18} strokeWidth={1.75} />
@@ -227,42 +228,52 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
   }
   return (
     <main className="login-page">
-      <section className="login-card" aria-labelledby="login-title">
-        <div className="brand-mark" aria-hidden="true">
-          <FlaskConical size={21} strokeWidth={1.75} />
-        </div>
-        <h1 id="login-title">科研项目管理系统</h1>
-        <form className="login-form" onSubmit={submit}>
-          <Field label="用户名">
-            <Input
-              autoFocus
-              autoComplete="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="请输入用户名"
-              required
-            />
-          </Field>
-          <Field label="密码">
-            <Input
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="请输入密码"
-              required
-            />
-          </Field>
-          {error && <ErrorNotice>{error}</ErrorNotice>}
-          <Button disabled={busy} className="login-submit">
-            {busy ? "正在登录…" : "登录系统"}
-          </Button>
-        </form>
-        <div className="login-form-foot">
-          <CircleHelp size={14} strokeWidth={1.75} aria-hidden="true" />
-          如需账号，请联系管理员
+      <section className="login-form-panel" aria-labelledby="login-title">
+        <div className="login-card">
+          <div className="brand-mark" aria-hidden="true">
+            <FlaskConical size={21} strokeWidth={1.75} />
+          </div>
+          <h1 id="login-title">科研项目管理系统</h1>
+          <form className="login-form" onSubmit={submit}>
+            <Field label="用户名">
+              <Input
+                autoFocus
+                autoComplete="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="请输入用户名"
+                required
+              />
+            </Field>
+            <Field label="密码">
+              <Input
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="请输入密码"
+                required
+              />
+            </Field>
+            {error && <ErrorNotice>{error}</ErrorNotice>}
+            <Button disabled={busy} className="login-submit">
+              {busy ? "正在登录…" : "登录系统"}
+            </Button>
+          </form>
+          <div className="login-form-foot">
+            <CircleHelp size={14} strokeWidth={1.75} aria-hidden="true" />
+            如需账号，请联系管理员
+          </div>
         </div>
       </section>
+      <aside className="login-brand-panel" aria-hidden="true">
+        <div className="login-brand-content">
+          <div className="login-signature">
+            <div className="brand-mark"><FlaskConical size={34} strokeWidth={1.75} /></div>
+          </div>
+          <p>项目台账 · 结题管理 · 经费审计</p>
+        </div>
+      </aside>
     </main>
   );
 }
@@ -604,9 +615,9 @@ function ProjectForm({
           {error && <ErrorNotice>{error}</ErrorNotice>}
         </div>
         <div className="modal-actions">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            取消
-          </Button>
+          <Dialog.Close asChild>
+            <Button type="button" variant="secondary">取消</Button>
+          </Dialog.Close>
           <Button disabled={busy}>{busy ? "保存中…" : "保存项目"}</Button>
         </div>
       </form>
@@ -723,9 +734,9 @@ function ClosureForm({
           {error && <ErrorNotice>{error}</ErrorNotice>}
         </div>
         <div className="modal-actions">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            取消
-          </Button>
+          <Dialog.Close asChild>
+            <Button type="button" variant="secondary">取消</Button>
+          </Dialog.Close>
           <Button disabled={busy}>{busy ? "保存中…" : "保存结题信息"}</Button>
         </div>
       </form>
@@ -932,20 +943,46 @@ function Detail({
   );
 }
 
+const researcherTitles = ["全部", "教授", "副教授", "讲师"];
+const researcherTitleStyles = new Map([
+  ["教授", "professor"],
+  ["副教授", "associate"],
+  ["讲师", "lecturer"],
+]);
+
 function Directory({
   kind,
   departments,
   researchers,
+  dashboard,
   admin,
   reload,
 }: {
   kind: "departments" | "researchers";
   departments: Department[];
   researchers: Researcher[];
+  dashboard: Dashboard | null;
   admin: boolean;
   reload: () => void;
 }) {
   const isDepartment = kind === "departments";
+  const [queries, setQueries] = useState({ departments: "", researchers: "" });
+  const [researcherDepartment, setResearcherDepartment] = useState("");
+  const [researcherTitle, setResearcherTitle] = useState("全部");
+  const query = queries[kind].trim().toLowerCase();
+  const departmentNames = new Map(departments.map((item) => [item.id, item.name]));
+  const matches = (...fields: (string | null | undefined)[]) =>
+    !query || fields.some((field) => field?.toLowerCase().includes(query));
+  const visibleDepartments = departments.filter((item) =>
+    matches(item.name, item.code, item.office, item.description),
+  );
+  const visibleResearchers = researchers.filter((item) =>
+    (!researcherDepartment || String(item.department_id) === researcherDepartment) &&
+    (researcherTitle === "全部" || item.title?.trim() === researcherTitle) &&
+    matches(item.name, item.employee_no, item.title, departmentNames.get(item.department_id)),
+  );
+  const visibleCount = isDepartment ? visibleDepartments.length : visibleResearchers.length;
+  const hasFilter = query || (!isDepartment && (researcherDepartment || researcherTitle !== "全部"));
   const [editing, setEditing] = useState<
     Department | Researcher | "new" | null
   >(null);
@@ -1038,16 +1075,57 @@ function Directory({
           </Button>
         )}
       </div>
-      <section className="surface directory-surface">
-        <div className="directory-head">
-          <div>
-            <h2>{isDepartment ? "部门列表" : "人员列表"}</h2>
-            <p>
-              共 {isDepartment ? departments.length : researchers.length} 条记录
-            </p>
+      {isDepartment && (
+        <DepartmentOverview departments={departments} dashboard={dashboard} edit={admin ? start : undefined} />
+      )}
+      <Card className="directory-surface">
+        <div className="directory-head table-card-head">
+          <h2>
+            {isDepartment ? "部门列表" : "人员列表"}
+            <span className="record-count">{visibleCount}</span>
+          </h2>
+          <div className="directory-filters">
+            <div className="search-box directory-search">
+              <Search size={17} strokeWidth={1.75} aria-hidden="true" />
+              <Input
+                type="search"
+                aria-label={isDepartment ? "搜索部门" : "搜索人员"}
+                placeholder={isDepartment ? "搜索部门名称或编号" : "搜索姓名或工号"}
+                value={queries[kind]}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setQueries((previous) => ({ ...previous, [kind]: value }));
+                }}
+              />
+            </div>
+            {!isDepartment && (
+              <Select
+                aria-label="按所属部门筛选人员"
+                value={researcherDepartment}
+                onChange={(event) => setResearcherDepartment(event.target.value)}
+              >
+                <option value="">全部部门</option>
+                {departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </Select>
+            )}
           </div>
         </div>
-        {(isDepartment ? departments.length : researchers.length) ? (
+        {!isDepartment && (
+          <div className="researcher-title-filters" role="group" aria-label="按职称筛选人员">
+            <span>职称</span>
+            {researcherTitles.map((title) => (
+              <button
+                key={title}
+                type="button"
+                aria-pressed={researcherTitle === title}
+                onClick={() => setResearcherTitle(title)}
+              >
+                {title}
+              </button>
+            ))}
+          </div>
+        )}
+        {visibleCount > 0 ? (
           <div className="table-scroll">
             <table>
               <thead>
@@ -1056,34 +1134,35 @@ function Directory({
                     ? ["部门名称", "部门编号", "办公地点", "备注"]
                     : ["姓名", "工号", "所属部门", "职称"]
                   ).map((x) => (
-                    <th key={x}>{x}</th>
+                    <th key={x} scope="col">{x}</th>
                   ))}
-                  <th />
+                  {admin && <th scope="col" className="table-actions">操作</th>}
                 </tr>
               </thead>
               <tbody>
                 {isDepartment
-                  ? departments.map((item) => (
+                  ? visibleDepartments.map((item) => (
                       <tr key={item.id}>
                         <td>
                           <strong>{item.name}</strong>
                         </td>
-                        <td>{item.code}</td>
+                        <td className="table-code">{item.code}</td>
                         <td>{detailValue(item.office)}</td>
-                        <td>{detailValue(item.description)}</td>
-                        <td>
-                          {admin && (
+                        <td className="directory-remark">{detailValue(item.description)}</td>
+                        {admin && (
+                          <td className="table-actions">
                             <button
-                              className="text-action"
+                              className="row-edit-button"
                               onClick={() => start(item)}
                             >
+                              <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
                               编辑
                             </button>
-                          )}
-                        </td>
+                          </td>
+                        )}
                       </tr>
                     ))
-                  : researchers.map((item) => (
+                  : visibleResearchers.map((item) => (
                       <tr key={item.id}>
                         <td>
                           <span className="leader">
@@ -1093,22 +1172,26 @@ function Directory({
                             <strong>{item.name}</strong>
                           </span>
                         </td>
-                        <td>{item.employee_no}</td>
+                        <td className="table-code">{item.employee_no}</td>
+                        <td>{detailValue(departmentNames.get(item.department_id))}</td>
                         <td>
-                          {departments.find((d) => d.id === item.department_id)
-                            ?.name || "—"}
+                          {item.title?.trim() ? (
+                            <span className="researcher-title" data-tone={researcherTitleStyles.get(item.title.trim())}>
+                              {item.title}
+                            </span>
+                          ) : detailValue(item.title)}
                         </td>
-                        <td>{detailValue(item.title)}</td>
-                        <td>
-                          {admin && (
+                        {admin && (
+                          <td className="table-actions">
                             <button
-                              className="text-action"
+                              className="row-edit-button"
                               onClick={() => start(item)}
                             >
+                              <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
                               编辑
                             </button>
-                          )}
-                        </td>
+                          </td>
+                        )}
                       </tr>
                     ))}
               </tbody>
@@ -1116,15 +1199,17 @@ function Directory({
           </div>
         ) : (
           <Empty
-            title={isDepartment ? "暂无部门" : "暂无人员"}
+            title={hasFilter ? "没有匹配的记录" : isDepartment ? "暂无部门" : "暂无人员"}
             description={
-              admin
+              hasFilter
+                ? "调整搜索词或筛选条件后重试。"
+                : admin
                 ? "点击右上角按钮添加第一条记录。"
                 : "管理员添加资料后将在这里展示。"
             }
           />
         )}
-      </section>
+      </Card>
       {editing && (
         <Modal
           title={`${editing === "new" ? "新增" : "编辑"}${isDepartment ? "部门" : "科研人员"}`}
@@ -1155,8 +1240,9 @@ function Directory({
                         onChange={(e) => update("office", e.target.value)}
                       />
                     </Field>
-                    <Field label="备注">
-                      <Input
+                    <Field wide label="备注">
+                      <textarea
+                        rows={3}
                         value={form.description}
                         onChange={(e) => update("description", e.target.value)}
                       />
@@ -1199,13 +1285,9 @@ function Directory({
               {error && <ErrorNotice>{error}</ErrorNotice>}
             </div>
             <div className="modal-actions">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setEditing(null)}
-              >
-                取消
-              </Button>
+              <Dialog.Close asChild>
+                <Button type="button" variant="secondary">取消</Button>
+              </Dialog.Close>
               <Button disabled={busy}>{busy ? "保存中…" : "保存"}</Button>
             </div>
           </form>
@@ -1315,6 +1397,15 @@ function Workspace({ user, logout }: { user: User; logout: () => void }) {
     setScreen(next);
     setMenuOpen(false);
   }
+  function openAudit(status: AuditStatus) {
+    changeScreen("projects");
+    setQuery("");
+    setSearch("");
+    setDepartment("");
+    setLevel("");
+    setAudit(status);
+    setPage(1);
+  }
   function saved(project: Project) {
     setForm(null);
     if (selected || form === "new") setSelected(project);
@@ -1377,52 +1468,60 @@ function Workspace({ user, logout }: { user: User; logout: () => void }) {
           </button>
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-user">
-            <div className="user-avatar">
-              {user.username.slice(0, 1).toUpperCase()}
-            </div>
-            <div>
+          <SidebarProgress dashboard={dashboard} onPending={() => openAudit("pending")} />
+          <div className="sidebar-identity">
+            <div className="topbar-avatar" aria-hidden="true">{user.username.slice(0, 1).toUpperCase()}</div>
+            <div className="sidebar-identity-info">
               <strong>{user.username}</strong>
               <small>{admin ? "管理员" : "只读账号"}</small>
             </div>
-            <button
-              className="icon-button"
-              onClick={logout}
-              aria-label="退出登录"
-              title="退出登录"
-            >
-              <LogOut size={17} strokeWidth={1.75} />
-            </button>
           </div>
         </div>
       </aside>
       <main className="main-content">
         <header className="topbar">
-          <button
-            className="icon-button mobile-menu-button"
-            onClick={() => setMenuOpen(true)}
-            aria-label="打开导航"
-            aria-controls="workspace-navigation"
-            aria-expanded={menuOpen}
-          >
-            <Menu size={19} strokeWidth={1.75} />
-          </button>
-          <nav className="topbar-title" aria-label="面包屑">
-            <span>科研项目管理</span>
-            <ChevronRight size={13} aria-hidden="true" strokeWidth={1.75} />
-            <span aria-current="page">{screenTitles[screen]}</span>
-          </nav>
-          <div className="topbar-right">
-            <span className="topbar-date">
-              <CalendarDays size={15} strokeWidth={1.75} />{" "}
-              {new Intl.DateTimeFormat("zh-CN", {
-                year: "numeric",
-                month: "long",
-                day: "numeric",
-              }).format(new Date())}
-            </span>
-            <div className="topbar-avatar">
-              {user.username.slice(0, 1).toUpperCase()}
+          <div className="topbar-inner">
+            <button
+              className="icon-button mobile-menu-button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="打开导航"
+              aria-controls="workspace-navigation"
+              aria-expanded={menuOpen}
+            >
+              <Menu size={19} strokeWidth={1.75} />
+            </button>
+            <nav className="topbar-title" aria-label="面包屑">
+              <span>科研项目管理</span>
+              <ChevronRight size={13} aria-hidden="true" strokeWidth={1.75} />
+              <span aria-current="page">{screenTitles[screen]}</span>
+            </nav>
+            <div className="topbar-right">
+              <ProjectSearch onSelect={openProject} />
+              <span className="topbar-date">
+                <CalendarDays size={15} strokeWidth={1.75} />{" "}
+                {new Intl.DateTimeFormat("zh-CN", {
+                  year: "numeric",
+                  month: "long",
+                  day: "numeric",
+                }).format(new Date())}
+              </span>
+              <div className="topbar-user">
+                <div className="topbar-avatar" title={user.username}>
+                  {user.username.slice(0, 1).toUpperCase()}
+                </div>
+                <div className="topbar-user-info">
+                  <strong>{user.username}</strong>
+                  <small>{admin ? "管理员" : "只读账号"}</small>
+                </div>
+                <button
+                  className="icon-button topbar-sign-out"
+                  onClick={logout}
+                  aria-label="退出登录"
+                  title="退出登录"
+                >
+                  <LogOut size={18} strokeWidth={1.75} />
+                </button>
+              </div>
             </div>
           </div>
         </header>
@@ -1437,6 +1536,7 @@ function Workspace({ user, logout }: { user: User; logout: () => void }) {
               error={dashboardError}
               openProjects={() => changeScreen("projects")}
               openProject={openProject}
+              onAuditSelect={openAudit}
               revision={version}
             />
           )}
@@ -1453,99 +1553,99 @@ function Workspace({ user, logout }: { user: User; logout: () => void }) {
                 )}
               </div>
               <Card className="ledger">
-                <div className="ledger-head">
-                  <h2>全部项目 <span>{projects.total}</span></h2>
-                </div>
-                <div className="filters">
-                  <form
-                    className="search-box"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      setSearch(query.trim());
-                      setPage(1);
-                    }}
-                  >
-                    <Search size={17} strokeWidth={1.75} />
-                    <Input
-                      aria-label="搜索项目名称"
-                      placeholder="搜索项目名称"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                    />
-                    <button type="submit">搜索</button>
-                  </form>
-                  <Select
-                    aria-label="筛选所属部门"
-                    value={department}
-                    onChange={(e) => {
-                      setDepartment(e.target.value);
-                      setPage(1);
-                    }}
-                  >
-                    <option value="">全部部门</option>
-                    {departments.map((x) => (
-                      <option value={x.id} key={x.id}>
-                        {x.name}
-                      </option>
-                    ))}
-                  </Select>
-                  <Select
-                    aria-label="筛选项目级别"
-                    value={level}
-                    onChange={(e) => {
-                      setLevel(e.target.value);
-                      setPage(1);
-                    }}
-                  >
-                    <option value="">全部级别</option>
-                    {levels.map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </Select>
-                  <Select
-                    aria-label="筛选审计状态"
-                    value={audit}
-                    onChange={(e) => {
-                      setAudit(e.target.value);
-                      setPage(1);
-                    }}
-                  >
-                    <option value="">全部审计状态</option>
-                    <option value="pending">待审计</option>
-                    <option value="pass">已通过</option>
-                    <option value="fail">未通过</option>
-                  </Select>
-                  <div className="sort-control">
-                    <ArrowDownUp size={15} aria-hidden="true" strokeWidth={1.75} />
+                <div className="ledger-head table-card-head">
+                  <h2>全部项目 <span className="record-count">{projects.total}</span></h2>
+                  <div className="filters">
+                    <form
+                      className="search-box"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        setSearch(query.trim());
+                        setPage(1);
+                      }}
+                    >
+                      <Search size={17} strokeWidth={1.75} />
+                      <Input
+                        aria-label="搜索项目名称"
+                        placeholder="搜索项目名称"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                      />
+                      <button type="submit">搜索</button>
+                    </form>
                     <Select
-                      aria-label="项目排序"
-                      value={sort}
+                      aria-label="筛选所属部门"
+                      value={department}
                       onChange={(e) => {
-                        setSort(e.target.value);
+                        setDepartment(e.target.value);
                         setPage(1);
                       }}
                     >
-                      <option value="created_desc">最近创建</option>
-                      <option value="project_no_desc">项目编号</option>
-                      <option value="name_asc">项目名称</option>
-                      <option value="budget_desc">经费从高到低</option>
+                      <option value="">全部部门</option>
+                      {departments.map((x) => (
+                        <option value={x.id} key={x.id}>
+                          {x.name}
+                        </option>
+                      ))}
                     </Select>
-                  </div>
-                  {(search || department || level || audit) && (
-                    <button
-                      className="reset-button"
-                      onClick={() => {
-                        setQuery("");
-                        setSearch("");
-                        setDepartment("");
-                        setLevel("");
-                        setAudit("");
+                    <Select
+                      aria-label="筛选项目级别"
+                      value={level}
+                      onChange={(e) => {
+                        setLevel(e.target.value);
                         setPage(1);
                       }}
                     >
-                      重置筛选
-                    </button>
-                  )}
+                      <option value="">全部级别</option>
+                      {levels.map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </Select>
+                    <Select
+                      aria-label="筛选审计状态"
+                      value={audit}
+                      onChange={(e) => {
+                        setAudit(e.target.value);
+                        setPage(1);
+                      }}
+                    >
+                      <option value="">全部审计状态</option>
+                      <option value="pending">待审计</option>
+                      <option value="pass">已通过</option>
+                      <option value="fail">未通过</option>
+                    </Select>
+                    <div className="sort-control">
+                      <ArrowDownUp size={15} aria-hidden="true" strokeWidth={1.75} />
+                      <Select
+                        aria-label="项目排序"
+                        value={sort}
+                        onChange={(e) => {
+                          setSort(e.target.value);
+                          setPage(1);
+                        }}
+                      >
+                        <option value="created_desc">最近创建</option>
+                        <option value="project_no_desc">项目编号</option>
+                        <option value="name_asc">项目名称</option>
+                        <option value="budget_desc">经费从高到低</option>
+                      </Select>
+                    </div>
+                    {(search || department || level || audit) && (
+                      <button
+                        className="reset-button"
+                        onClick={() => {
+                          setQuery("");
+                          setSearch("");
+                          setDepartment("");
+                          setLevel("");
+                          setAudit("");
+                          setPage(1);
+                        }}
+                      >
+                        重置筛选
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {projectError && (
                   <div className="ledger-error">
@@ -1596,6 +1696,7 @@ function Workspace({ user, logout }: { user: User; logout: () => void }) {
               kind={screen}
               departments={departments}
               researchers={researchers}
+              dashboard={dashboard}
               admin={admin}
               reload={refresh}
             />
