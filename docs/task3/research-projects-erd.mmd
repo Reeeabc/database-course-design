@@ -1,0 +1,69 @@
+erDiagram
+    DEPARTMENTS ||--o{ RESEARCHERS : employs
+    DEPARTMENTS ||--o{ PROJECTS : owns
+    RESEARCHERS ||--o{ PROJECTS : leads
+    PROJECTS ||--o| CLOSURES : closes
+    PROJECTS ||--o{ AUDIT_HISTORY : records
+
+    APP_USERS {
+        bigint id PK
+        varchar username UK
+        varchar password_hash
+        varchar role
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    DEPARTMENTS {
+        bigint id PK
+        varchar code UK
+        varchar name UK
+        varchar office
+        text description
+    }
+    RESEARCHERS {
+        bigint id PK
+        varchar employee_no UK
+        varchar name
+        bigint department_id FK
+        varchar title
+        varchar email
+        varchar phone
+        timestamptz joined_at
+    }
+    PROJECTS {
+        char project_no PK
+        varchar name
+        bigint department_id FK
+        bigint leader_id FK
+        date start_date
+        date end_date
+        smallint main_member_count
+        varchar commissioning_org
+        varchar project_type
+        varchar level
+        varchar discipline
+        varchar contract_url
+        numeric budget
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    CLOSURES {
+        char project_no PK, FK
+        date actual_end_date
+        text completion_summary
+        boolean audit_passed
+        varchar report_url
+        varchar grade
+        text evaluation
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    AUDIT_HISTORY {
+        bigint id PK
+        char project_no FK
+        varchar old_status
+        varchar new_status
+        timestamptz changed_at
+    }

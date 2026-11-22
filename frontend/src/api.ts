@@ -1,0 +1,138 @@
+export type User = { username: string; role: "admin" | "viewer" };
+export type Department = {
+  id: number;
+  code: string;
+  name: string;
+  office: string | null;
+  description: string | null;
+};
+export type Researcher = {
+  id: number;
+  employee_no: string;
+  name: string;
+  department_id: number;
+  title: string | null;
+};
+export type AuditStatus = "pending" | "pass" | "fail";
+export type Closure = {
+  actual_end_date: string | null;
+  completion_summary: string | null;
+  audit_status: AuditStatus;
+  report_url: string | null;
+  grade: string | null;
+  evaluation: string | null;
+};
+export type Project = {
+  project_no: string;
+  name: string;
+  department_id: number;
+  department_name: string;
+  leader_id: number;
+  leader_name: string;
+  start_date: string | null;
+  end_date: string | null;
+  main_member_count: number | null;
+  commissioning_org: string | null;
+  project_type: string;
+  level: string;
+  discipline: string | null;
+  contract_url: string | null;
+  budget: string;
+  closure: Closure | null;
+};
+export type Page = {
+  items: Project[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+export type Dashboard = {
+  project_count: number;
+  total_budget: string;
+  closed_count: number;
+  pending_audit_count: number;
+  departments: { name: string; project_count: number; total_budget: string }[];
+};
+export type History = {
+  id: number;
+  old_status: AuditStatus | null;
+  new_status: AuditStatus;
+  changed_at: string;
+};
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+export async function api<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const response = await fetch(`/api${path}`, {
+    credentials: "same-origin",
+    ...options,
+    headers: {
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...options.headers,
+    },
+  });
+  if (!response.ok) {
+    let message = `请求失败（${response.status}）`;
+    try {
+      const data = await response.json();
+      if (typeof data.detail === "string") message = data.detail;
+      else if (Array.isArray(data.detail)) {
+        const names: Record<string, string> = {
+          name: "名称",
+          start_date: "开始日期",
+          end_date: "结束日期",
+          main_member_count: "主要承担人数",
+          budget: "经费总额",
+          contract_url: "合同链接",
+          report_url: "结题报告链接",
+          department_id: "所属部门",
+          leader_id: "负责人",
+          employee_no: "工号",
+          code: "部门编号",
+        };
+        const fields = [
+          ...new Set(
+            data.detail
+              .map(
+                (item: { loc?: (string | number)[] }) =>
+                  names[String(item.loc?.at(-1))],
+              )
+              .filter(Boolean),
+          ),
+        ];
+        message = fields.length
+          ? `请检查${fields.join("、")}是否符合要求`
+          : "提交的数据不符合要求，请检查填写内容";
+      }
+    } catch {
+      /* use status */
+    }
+    throw new ApiError(message, response.status);
+  }
+  if (response.status === 204) return undefined as T;
+  const content = await response.text();
+  return content ? (JSON.parse(content) as T) : (undefined as T);
+}
+export const send = (method: string, data?: unknown): RequestInit => ({
+  method,
+  ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+});
+export const money = (value: string | number | null | undefined) =>
+  new Intl.NumberFormat("zh-CN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(value || 0));
+export const auditLabel: Record<AuditStatus, string> = {
+  pending: "待审计",
+  pass: "已通过",
+  fail: "未通过",
+};

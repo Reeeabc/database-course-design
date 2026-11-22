@@ -1,0 +1,1693 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import {
+  createColumnHelper,
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+} from "@tanstack/react-table";
+import * as Dialog from "./components/ui/dialog";
+import { Badge, Button, Card, Empty, ErrorNotice, Field, Input, Select, Status } from "./components/ui/primitives";
+import Overview from "./Overview";
+import {
+  ArrowDownUp,
+  Building2,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  CircleHelp,
+  ClipboardList,
+  ExternalLink,
+  FlaskConical,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Pencil,
+  Plus,
+  Search,
+  Users,
+  X,
+} from "lucide-react";
+import {
+  api,
+  ApiError,
+  money,
+  send,
+  type AuditStatus,
+  type Closure,
+  type Dashboard,
+  type Department,
+  type History,
+  type Page,
+  type Project,
+  type Researcher,
+  type User,
+} from "./api";
+
+
+
+type Screen = "overview" | "projects" | "departments" | "researchers";
+const screenTitles: Record<Screen, string> = {
+  overview: "科研总览",
+  projects: "项目台账",
+  departments: "部门管理",
+  researchers: "科研人员",
+};
+type ProjectDraft = {
+  name: string;
+  department_id: string;
+  leader_id: string;
+  start_date: string;
+  end_date: string;
+  main_member_count: string;
+  commissioning_org: string;
+  project_type: string;
+  level: string;
+  discipline: string;
+  contract_url: string;
+  budget: string;
+};
+type ClosureDraft = {
+  actual_end_date: string;
+  completion_summary: string;
+  audit_status: AuditStatus;
+  report_url: string;
+  grade: string;
+  evaluation: string;
+};
+const emptyProject: ProjectDraft = {
+  name: "",
+  department_id: "",
+  leader_id: "",
+  start_date: "",
+  end_date: "",
+  main_member_count: "",
+  commissioning_org: "",
+  project_type: "纵向",
+  level: "校级",
+  discipline: "",
+  contract_url: "",
+  budget: "",
+};
+const emptyClosure: ClosureDraft = {
+  actual_end_date: "",
+  completion_summary: "",
+  audit_status: "pending",
+  report_url: "",
+  grade: "",
+  evaluation: "",
+};
+const levels = ["国家级", "省部级", "市级", "校级"];
+const emptyPage: Page = { items: [], total: 0, page: 1, page_size: 10 };
+const detailValue = (value: string | number | null | undefined) =>
+  value === null || value === undefined || value === "" ? <span className="empty-value">—</span> : value;
+const inputDate = (value: string | null | undefined) =>
+  value ? value.slice(0, 10) : "";
+const displayDate = (value: string | null | undefined) =>
+  detailValue(value ? value.slice(0, 10).replaceAll("-", ".") : null);
+const auditTime = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : "请求失败，请稍后重试";
+
+function DialogFrame({
+  title,
+  subtitle,
+  onClose,
+  children,
+  drawer = false,
+  drawerSummary,
+  wide = false,
+}: {
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+  children: ReactNode;
+  drawer?: boolean;
+  drawerSummary?: ReactNode;
+  wide?: boolean;
+}) {
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className={drawer ? "drawer-overlay" : "overlay"} />
+        <Dialog.Content
+          className={drawer ? "drawer" : `modal ${wide ? "modal-wide" : ""}`}
+          {...(!subtitle ? { "aria-describedby": undefined } : {})}
+        >
+          <header className={drawer ? "drawer-header" : undefined}>
+            <div className={drawer ? "drawer-top" : "modal-head"}>
+              <div>
+                <Dialog.Title asChild>
+                  <h2>{title}</h2>
+                </Dialog.Title>
+                {subtitle && (
+                  <Dialog.Description asChild>
+                    <p>{subtitle}</p>
+                  </Dialog.Description>
+                )}
+              </div>
+              <Dialog.Close asChild>
+                <button
+                  className="icon-button"
+                  aria-label={drawer ? "关闭详情" : "关闭"}
+                >
+                  <X size={18} strokeWidth={1.75} />
+                </button>
+              </Dialog.Close>
+            </div>
+            {drawerSummary}
+          </header>
+          {children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+function Modal({
+  title,
+  subtitle,
+  onClose,
+  children,
+  wide = false,
+}: {
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+  children: ReactNode;
+  wide?: boolean;
+}) {
+  return (
+    <DialogFrame
+      title={title}
+      subtitle={subtitle}
+      onClose={onClose}
+      wide={wide}
+    >
+      {children}
+    </DialogFrame>
+  );
+}
+function Login({ onLogin }: { onLogin: (user: User) => void }) {
+  const [username, setUsername] = useState(""),
+    [password, setPassword] = useState(""),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      onLogin(
+        await api<User>("/auth/login", send("POST", { username, password })),
+      );
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="login-page">
+      <section className="login-card" aria-labelledby="login-title">
+        <div className="brand-mark" aria-hidden="true">
+          <FlaskConical size={21} strokeWidth={1.75} />
+        </div>
+        <h1 id="login-title">科研项目管理系统</h1>
+        <form className="login-form" onSubmit={submit}>
+          <Field label="用户名">
+            <Input
+              autoFocus
+              autoComplete="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="请输入用户名"
+              required
+            />
+          </Field>
+          <Field label="密码">
+            <Input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="请输入密码"
+              required
+            />
+          </Field>
+          {error && <ErrorNotice>{error}</ErrorNotice>}
+          <Button disabled={busy} className="login-submit">
+            {busy ? "正在登录…" : "登录系统"}
+          </Button>
+        </form>
+        <div className="login-form-foot">
+          <CircleHelp size={14} strokeWidth={1.75} aria-hidden="true" />
+          如需账号，请联系管理员
+        </div>
+      </section>
+    </main>
+  );
+}
+
+const col = createColumnHelper<Project>();
+function ProjectTable({
+  projects,
+  open,
+}: {
+  projects: Project[];
+  open: (project: Project) => void;
+}) {
+  const columns = useMemo(
+    () => [
+      col.accessor("name", {
+        header: "项目名称",
+        cell: (info) => (
+          <button
+            className="project-link"
+            type="button"
+            aria-label={`查看${info.getValue()}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              open(info.row.original);
+            }}
+          >
+            <strong>{info.getValue()}</strong>
+            <span className="project-id">{info.row.original.project_no}</span>
+          </button>
+        ),
+      }),
+      col.accessor("department_name", {
+        header: "所属部门",
+        cell: (info) => <span>{detailValue(info.getValue())}</span>,
+      }),
+      col.accessor("leader_name", {
+        header: "负责人",
+        cell: (info) => (
+          <span className="leader">
+            <span className="avatar-small">{info.getValue()?.slice(0, 1)}</span>
+            {detailValue(info.getValue())}
+          </span>
+        ),
+      }),
+      col.accessor("level", {
+        header: "项目级别",
+        cell: (info) => <Badge>{info.getValue()}</Badge>,
+      }),
+      col.accessor("budget", {
+        header: "经费（万元）",
+        cell: (info) => (
+          <span className="table-number">{money(info.getValue())}</span>
+        ),
+      }),
+      col.accessor("closure", {
+        header: "审计状态",
+        cell: (info) => (
+          <Status status={info.getValue()?.audit_status || "pending"} />
+        ),
+      }),
+      col.display({
+        id: "action",
+        header: "",
+        cell: () => (
+          <span className="table-action" aria-hidden="true">
+            <ChevronRight size={16} strokeWidth={1.75} />
+          </span>
+        ),
+      }),
+    ],
+    [open],
+  );
+  const table = useReactTable({
+    data: projects,
+    columns,
+    getCoreRowModel: getCoreRowModel(),
+  });
+  return (
+    <>
+      <div className="table-scroll project-table-desktop">
+        <table>
+          <thead>
+            {table.getHeaderGroups().map((group) => (
+              <tr key={group.id}>
+                {group.headers.map((header) => (
+                  <th key={header.id} scope="col" className={header.column.id === "budget" ? "table-budget" : undefined}>
+                    {header.isPlaceholder
+                      ? null
+                      : flexRender(
+                          header.column.columnDef.header,
+                          header.getContext(),
+                        )}
+                  </th>
+                ))}
+              </tr>
+            ))}
+          </thead>
+          <tbody>
+            {table.getRowModel().rows.map((row) => (
+              <tr key={row.id} onClick={() => open(row.original)}>
+                {row.getVisibleCells().map((cell) => (
+                  <td key={cell.id} className={cell.column.id === "budget" ? "table-budget" : undefined}>
+                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="project-list-mobile">
+        {projects.map((project) => (
+          <button
+            type="button"
+            className="project-mobile-card"
+            key={project.project_no}
+            onClick={() => open(project)}
+            aria-label={`查看${project.name}`}
+          >
+            <span className="project-mobile-heading">
+              <strong>{project.name}</strong>
+              <ChevronRight size={17} aria-hidden="true" strokeWidth={1.75} />
+            </span>
+            <span className="project-mobile-number">{project.project_no}</span>
+            <span className="project-mobile-meta">
+              <span>{project.department_name}</span>
+              <span>{money(project.budget)} 万元</span>
+              <Status status={project.closure?.audit_status || "pending"} />
+            </span>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function ProjectForm({
+  project,
+  departments,
+  researchers,
+  onClose,
+  onSaved,
+}: {
+  project: Project | null;
+  departments: Department[];
+  researchers: Researcher[];
+  onClose: () => void;
+  onSaved: (project: Project) => void;
+}) {
+  const [draft, setDraft] = useState<ProjectDraft>(() =>
+    project
+      ? {
+          name: project.name,
+          department_id: String(project.department_id),
+          leader_id: String(project.leader_id),
+          start_date: inputDate(project.start_date),
+          end_date: inputDate(project.end_date),
+          main_member_count:
+            project.main_member_count === null
+              ? ""
+              : String(project.main_member_count),
+          commissioning_org: project.commissioning_org || "",
+          project_type: project.project_type,
+          level: project.level,
+          discipline: project.discipline || "",
+          contract_url: project.contract_url || "",
+          budget: String(project.budget),
+        }
+      : emptyProject,
+  );
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const update = (key: keyof ProjectDraft, value: string) =>
+    setDraft((previous) => ({ ...previous, [key]: value }));
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const body = {
+        ...draft,
+        department_id: Number(draft.department_id),
+        leader_id: Number(draft.leader_id),
+        main_member_count: Number(draft.main_member_count),
+        start_date: draft.start_date,
+        end_date: draft.end_date || null,
+      };
+      const saved = await api<Project>(
+        project
+          ? `/projects/${encodeURIComponent(project.project_no)}`
+          : "/projects",
+        send(project ? "PATCH" : "POST", body),
+      );
+      onSaved(saved);
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title={project ? "编辑项目信息" : "新建科研项目"}
+      subtitle="填写项目基本信息，带 * 为必填项。"
+      onClose={onClose}
+      wide
+    >
+      <form onSubmit={submit}>
+        <div className="form-body">
+          <div className="form-section-title">基本信息</div>
+          <div className="form-grid">
+            <Field label="项目名称 *" wide>
+              <Input
+                required
+                maxLength={60}
+                value={draft.name}
+                onChange={(e) => update("name", e.target.value)}
+                placeholder="请输入项目名称"
+              />
+            </Field>
+            <Field label="所属部门 *">
+              <Select
+                required
+                value={draft.department_id}
+                onChange={(e) => update("department_id", e.target.value)}
+              >
+                <option value="">请选择部门</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="项目负责人 *">
+              <Select
+                required
+                value={draft.leader_id}
+                onChange={(e) => update("leader_id", e.target.value)}
+              >
+                <option value="">请选择负责人</option>
+                {researchers.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}（{r.employee_no} ·{" "}
+                    {departments.find((d) => d.id === r.department_id)?.name ||
+                      "未设置部门"}
+                    ）
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="项目类型 *">
+              <Select
+                value={draft.project_type}
+                onChange={(e) => update("project_type", e.target.value)}
+              >
+                <option>纵向</option>
+                <option>横向</option>
+              </Select>
+            </Field>
+            <Field label="项目级别 *">
+              <Select
+                value={draft.level}
+                onChange={(e) => update("level", e.target.value)}
+              >
+                {levels.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="学科领域">
+              <Input
+                maxLength={20}
+                value={draft.discipline}
+                onChange={(e) => update("discipline", e.target.value)}
+                placeholder="如：管理科学与工程"
+              />
+            </Field>
+            <Field label="主要承担人数 *">
+              <Input
+                type="number"
+                min="1"
+                step="1"
+                required
+                value={draft.main_member_count}
+                onChange={(e) => update("main_member_count", e.target.value)}
+                placeholder="请输入人数"
+              />
+            </Field>
+            <Field label="项目开始日期 *">
+              <Input
+                type="date"
+                required
+                value={draft.start_date}
+                onChange={(e) => update("start_date", e.target.value)}
+              />
+            </Field>
+            <Field label="计划结束日期">
+              <Input
+                type="date"
+                value={draft.end_date}
+                onChange={(e) => update("end_date", e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="form-section-title section-spaced">
+            项目经费与合同
+          </div>
+          <div className="form-grid">
+            <Field label="项目委托单位">
+              <Input
+                maxLength={60}
+                value={draft.commissioning_org}
+                onChange={(e) => update("commissioning_org", e.target.value)}
+                placeholder="请输入委托单位"
+              />
+            </Field>
+            <Field label="经费总额（万元） *">
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                required
+                value={draft.budget}
+                onChange={(e) => update("budget", e.target.value)}
+                placeholder="0.00"
+              />
+            </Field>
+            <Field label="项目合同链接" wide>
+              <Input
+                type="url"
+                maxLength={100}
+                value={draft.contract_url}
+                onChange={(e) => update("contract_url", e.target.value)}
+                placeholder="https://"
+              />
+            </Field>
+          </div>
+          {error && <ErrorNotice>{error}</ErrorNotice>}
+        </div>
+        <div className="modal-actions">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            取消
+          </Button>
+          <Button disabled={busy}>{busy ? "保存中…" : "保存项目"}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ClosureForm({
+  project,
+  onClose,
+  onSaved,
+}: {
+  project: Project;
+  onClose: () => void;
+  onSaved: (project: Project) => void;
+}) {
+  const [draft, setDraft] = useState<ClosureDraft>(() =>
+    project.closure
+      ? {
+          actual_end_date: inputDate(project.closure.actual_end_date),
+          completion_summary: project.closure.completion_summary || "",
+          audit_status: project.closure.audit_status,
+          report_url: project.closure.report_url || "",
+          grade: project.closure.grade || "",
+          evaluation: project.closure.evaluation || "",
+        }
+      : emptyClosure,
+  );
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const update = (key: keyof ClosureDraft, value: string) =>
+    setDraft((previous) => ({ ...previous, [key]: value }));
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const body = {
+        ...draft,
+        actual_end_date: draft.actual_end_date || null,
+        grade: draft.grade || null,
+      };
+      onSaved(
+        await api<Project>(
+          `/projects/${encodeURIComponent(project.project_no)}/closure`,
+          send("PUT", body),
+        ),
+      );
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title="结题与审计" subtitle={project.name} onClose={onClose} wide>
+      <form onSubmit={submit}>
+        <div className="form-body">
+          <div className="form-grid">
+            <Field label="实际结束日期">
+              <Input
+                type="date"
+                value={draft.actual_end_date}
+                onChange={(e) => update("actual_end_date", e.target.value)}
+              />
+            </Field>
+            <Field label="经费审计">
+              <Select
+                value={draft.audit_status}
+                onChange={(e) => update("audit_status", e.target.value)}
+              >
+                <option value="pending">待审计</option>
+                <option value="pass">已通过</option>
+                <option value="fail">未通过</option>
+              </Select>
+            </Field>
+            <Field label="结题评价">
+              <Select
+                value={draft.grade}
+                onChange={(e) => update("grade", e.target.value)}
+              >
+                <option value="">暂未评价</option>
+                {["优", "良", "中", "差"].map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="结题报告链接">
+              <Input
+                type="url"
+                maxLength={50}
+                value={draft.report_url}
+                onChange={(e) => update("report_url", e.target.value)}
+                placeholder="https://"
+              />
+            </Field>
+            <Field label="任务完成情况" wide>
+              <textarea
+                rows={3}
+                value={draft.completion_summary}
+                onChange={(e) => update("completion_summary", e.target.value)}
+                placeholder="记录项目任务完成情况"
+              />
+            </Field>
+            <Field label="评价内容" wide>
+              <textarea
+                rows={3}
+                value={draft.evaluation}
+                onChange={(e) => update("evaluation", e.target.value)}
+                placeholder="填写项目结题评价"
+              />
+            </Field>
+          </div>
+          {error && <ErrorNotice>{error}</ErrorNotice>}
+        </div>
+        <div className="modal-actions">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            取消
+          </Button>
+          <Button disabled={busy}>{busy ? "保存中…" : "保存结题信息"}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function Detail({
+  project,
+  admin,
+  onClose,
+  onEdit,
+  onClosure,
+}: {
+  project: Project;
+  admin: boolean;
+  onClose: () => void;
+  onEdit: () => void;
+  onClosure: () => void;
+}) {
+  const [history, setHistory] = useState<History[]>([]),
+    [error, setError] = useState("");
+  useEffect(() => {
+    let current = true;
+    api<History[]>(
+      `/projects/${encodeURIComponent(project.project_no)}/audit-history`,
+    )
+      .then((value) => {
+        if (current) {
+          setHistory(value);
+          setError("");
+        }
+      })
+      .catch((e) => {
+        if (current) setError(messageOf(e));
+      });
+    return () => {
+      current = false;
+    };
+  }, [project.project_no, project.closure?.audit_status]);
+  const closure = project.closure;
+  return (
+    <DialogFrame
+      title="项目详情"
+      onClose={onClose}
+      drawer
+      drawerSummary={
+        <div className="drawer-summary">
+          <div className="detail-type">
+            <Badge>{project.level}</Badge>
+            <Badge>{project.project_type}</Badge>
+          </div>
+          <h3>{project.name}</h3>
+          <div className="detail-id">项目编号 <strong>{project.project_no}</strong></div>
+          <div className="detail-highlight">
+            <div>
+              <span>项目经费</span>
+              <strong>{money(project.budget)} <small>万元</small></strong>
+            </div>
+            <div>
+              <span>经费审计</span>
+              <Status status={closure?.audit_status || "pending"} />
+            </div>
+          </div>
+        </div>
+      }
+    >
+      <div className="drawer-scroll">
+        <div className="detail-section">
+          <div className="detail-section-head">
+            <h4>基本信息</h4>
+            {admin && (
+              <button onClick={onEdit}>
+                <Pencil size={14} strokeWidth={1.75} /> 编辑
+              </button>
+            )}
+          </div>
+          <dl className="detail-grid">
+            <div>
+              <dt>所属部门</dt>
+              <dd>{detailValue(project.department_name)}</dd>
+            </div>
+            <div>
+              <dt>项目负责人</dt>
+              <dd>{detailValue(project.leader_name)}</dd>
+            </div>
+            <div>
+              <dt>学科领域</dt>
+              <dd>{detailValue(project.discipline)}</dd>
+            </div>
+            <div>
+              <dt>主要承担人数</dt>
+              <dd>
+                {detailValue(project.main_member_count === null ? null : `${project.main_member_count} 人`)}
+              </dd>
+            </div>
+            <div>
+              <dt>开始日期</dt>
+              <dd>{displayDate(project.start_date)}</dd>
+            </div>
+            <div>
+              <dt>计划结束日期</dt>
+              <dd>{displayDate(project.end_date)}</dd>
+            </div>
+            <div className="detail-full">
+              <dt>项目委托单位</dt>
+              <dd>{detailValue(project.commissioning_org)}</dd>
+            </div>
+            <div className="detail-full">
+              <dt>项目合同</dt>
+              <dd>
+                {project.contract_url ? (
+                  <a
+                    href={project.contract_url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    查看合同 <ExternalLink size={13} strokeWidth={1.75} />
+                  </a>
+                ) : (
+                  detailValue(null)
+                )}
+              </dd>
+            </div>
+          </dl>
+        </div>
+        <div className="detail-section">
+          <div className="detail-section-head">
+            <h4>结题与审计</h4>
+            {admin && (
+              <button onClick={onClosure}>
+                <Pencil size={14} strokeWidth={1.75} /> {closure ? "编辑" : "填写"}
+              </button>
+            )}
+          </div>
+          {closure ? (
+            <dl className="detail-grid">
+              <div>
+                <dt>实际结束日期</dt>
+                <dd>{displayDate(closure.actual_end_date)}</dd>
+              </div>
+              <div>
+                <dt>结题评价</dt>
+                <dd>{detailValue(closure.grade)}</dd>
+              </div>
+              <div className="detail-full">
+                <dt>任务完成情况</dt>
+                <dd className="multiline">
+                  {detailValue(closure.completion_summary)}
+                </dd>
+              </div>
+              <div className="detail-full">
+                <dt>评价内容</dt>
+                <dd className="multiline">{detailValue(closure.evaluation)}</dd>
+              </div>
+              <div className="detail-full">
+                <dt>结题报告</dt>
+                <dd>
+                  {closure.report_url ? (
+                    <a
+                      href={closure.report_url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      查看报告 <ExternalLink size={13} strokeWidth={1.75} />
+                    </a>
+                  ) : (
+                    detailValue(null)
+                  )}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <div className="detail-empty">尚未录入结题信息</div>
+          )}
+        </div>
+        <div className="detail-section">
+          <div className="detail-section-head">
+            <h4>审计记录</h4>
+          </div>
+          {error && <ErrorNotice>{error}</ErrorNotice>}
+          {history.length ? (
+            <ol className="timeline">
+              {history.map((item) => (
+                <li key={item.id} className="timeline-item">
+                  <span className="timeline-dot" aria-hidden="true" />
+                  <div className="timeline-transition">
+                    {item.old_status && <>
+                      <Status status={item.old_status} />
+                      <span className="timeline-arrow">→</span>
+                    </>}
+                    <Status status={item.new_status} />
+                  </div>
+                  <time dateTime={item.changed_at}>{auditTime.format(new Date(item.changed_at))}</time>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <div className="detail-empty">暂无审计记录</div>
+          )}
+        </div>
+      </div>
+    </DialogFrame>
+  );
+}
+
+function Directory({
+  kind,
+  departments,
+  researchers,
+  admin,
+  reload,
+}: {
+  kind: "departments" | "researchers";
+  departments: Department[];
+  researchers: Researcher[];
+  admin: boolean;
+  reload: () => void;
+}) {
+  const isDepartment = kind === "departments";
+  const [editing, setEditing] = useState<
+    Department | Researcher | "new" | null
+  >(null);
+  const [form, setForm] = useState({
+    name: "",
+    code: "",
+    office: "",
+    description: "",
+    employee_no: "",
+    department_id: "",
+    title: "",
+  });
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  function start(item: Department | Researcher | "new") {
+    setError("");
+    setEditing(item);
+    if (item === "new")
+      setForm({
+        name: "",
+        code: "",
+        office: "",
+        description: "",
+        employee_no: "",
+        department_id: "",
+        title: "",
+      });
+    else if ("code" in item)
+      setForm({
+        name: item.name,
+        code: item.code,
+        office: item.office || "",
+        description: item.description || "",
+        employee_no: "",
+        department_id: "",
+        title: "",
+      });
+    else
+      setForm({
+        name: item.name,
+        code: "",
+        office: "",
+        description: "",
+        employee_no: item.employee_no,
+        department_id: String(item.department_id),
+        title: item.title || "",
+      });
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const body = isDepartment
+      ? {
+          name: form.name,
+          code: form.code,
+          office: form.office,
+          description: form.description,
+        }
+      : {
+          name: form.name,
+          employee_no: form.employee_no,
+          department_id: Number(form.department_id),
+          title: form.title,
+        };
+    try {
+      await api(
+        `/${kind}${editing === "new" ? "" : `/${editing?.id}`}`,
+        send(editing === "new" ? "POST" : "PATCH", body),
+      );
+      setEditing(null);
+      reload();
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const update = (key: keyof typeof form, value: string) =>
+    setForm((previous) => ({ ...previous, [key]: value }));
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <h1>{isDepartment ? "部门管理" : "科研人员"}</h1>
+        </div>
+        {admin && (
+          <Button onClick={() => start("new")}>
+            <Plus size={17} strokeWidth={1.75} /> {isDepartment ? "新增部门" : "新增人员"}
+          </Button>
+        )}
+      </div>
+      <section className="surface directory-surface">
+        <div className="directory-head">
+          <div>
+            <h2>{isDepartment ? "部门列表" : "人员列表"}</h2>
+            <p>
+              共 {isDepartment ? departments.length : researchers.length} 条记录
+            </p>
+          </div>
+        </div>
+        {(isDepartment ? departments.length : researchers.length) ? (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  {(isDepartment
+                    ? ["部门名称", "部门编号", "办公地点", "备注"]
+                    : ["姓名", "工号", "所属部门", "职称"]
+                  ).map((x) => (
+                    <th key={x}>{x}</th>
+                  ))}
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {isDepartment
+                  ? departments.map((item) => (
+                      <tr key={item.id}>
+                        <td>
+                          <strong>{item.name}</strong>
+                        </td>
+                        <td>{item.code}</td>
+                        <td>{detailValue(item.office)}</td>
+                        <td>{detailValue(item.description)}</td>
+                        <td>
+                          {admin && (
+                            <button
+                              className="text-action"
+                              onClick={() => start(item)}
+                            >
+                              编辑
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  : researchers.map((item) => (
+                      <tr key={item.id}>
+                        <td>
+                          <span className="leader">
+                            <span className="avatar-small">
+                              {item.name.slice(0, 1)}
+                            </span>
+                            <strong>{item.name}</strong>
+                          </span>
+                        </td>
+                        <td>{item.employee_no}</td>
+                        <td>
+                          {departments.find((d) => d.id === item.department_id)
+                            ?.name || "—"}
+                        </td>
+                        <td>{detailValue(item.title)}</td>
+                        <td>
+                          {admin && (
+                            <button
+                              className="text-action"
+                              onClick={() => start(item)}
+                            >
+                              编辑
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty
+            title={isDepartment ? "暂无部门" : "暂无人员"}
+            description={
+              admin
+                ? "点击右上角按钮添加第一条记录。"
+                : "管理员添加资料后将在这里展示。"
+            }
+          />
+        )}
+      </section>
+      {editing && (
+        <Modal
+          title={`${editing === "new" ? "新增" : "编辑"}${isDepartment ? "部门" : "科研人员"}`}
+          onClose={() => setEditing(null)}
+        >
+          <form onSubmit={submit}>
+            <div className="form-body">
+              <div className="form-grid">
+                <Field label={`${isDepartment ? "部门名称" : "姓名"} *`}>
+                  <Input
+                    required
+                    value={form.name}
+                    onChange={(e) => update("name", e.target.value)}
+                  />
+                </Field>
+                {isDepartment ? (
+                  <>
+                    <Field label="部门编号 *">
+                      <Input
+                        required
+                        value={form.code}
+                        onChange={(e) => update("code", e.target.value)}
+                      />
+                    </Field>
+                    <Field label="办公地点">
+                      <Input
+                        value={form.office}
+                        onChange={(e) => update("office", e.target.value)}
+                      />
+                    </Field>
+                    <Field label="备注">
+                      <Input
+                        value={form.description}
+                        onChange={(e) => update("description", e.target.value)}
+                      />
+                    </Field>
+                  </>
+                ) : (
+                  <>
+                    <Field label="工号 *">
+                      <Input
+                        required
+                        value={form.employee_no}
+                        onChange={(e) => update("employee_no", e.target.value)}
+                      />
+                    </Field>
+                    <Field label="所属部门 *">
+                      <Select
+                        required
+                        value={form.department_id}
+                        onChange={(e) =>
+                          update("department_id", e.target.value)
+                        }
+                      >
+                        <option value="">请选择部门</option>
+                        {departments.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field label="职称">
+                      <Input
+                        value={form.title}
+                        onChange={(e) => update("title", e.target.value)}
+                      />
+                    </Field>
+                  </>
+                )}
+              </div>
+              {error && <ErrorNotice>{error}</ErrorNotice>}
+            </div>
+            <div className="modal-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setEditing(null)}
+              >
+                取消
+              </Button>
+              <Button disabled={busy}>{busy ? "保存中…" : "保存"}</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function Workspace({ user, logout }: { user: User; logout: () => void }) {
+  const [screen, setScreen] = useState<Screen>("overview"),
+    [menuOpen, setMenuOpen] = useState(false);
+  const [departments, setDepartments] = useState<Department[]>([]),
+    [researchers, setResearchers] = useState<Researcher[]>([]),
+    [directoryError, setDirectoryError] = useState("");
+  const [dashboard, setDashboard] = useState<Dashboard | null>(null),
+    [dashboardError, setDashboardError] = useState(""),
+    [dashboardLoading, setDashboardLoading] = useState(true);
+  const [projects, setProjects] = useState<Page>(emptyPage),
+    [projectLoading, setProjectLoading] = useState(false),
+    [projectError, setProjectError] = useState("");
+  const [query, setQuery] = useState(""),
+    [search, setSearch] = useState(""),
+    [department, setDepartment] = useState(""),
+    [level, setLevel] = useState(""),
+    [audit, setAudit] = useState(""),
+    [sort, setSort] = useState("created_desc"),
+    [page, setPage] = useState(1),
+    [version, setVersion] = useState(0);
+  const [selected, setSelected] = useState<Project | null>(null),
+    [form, setForm] = useState<"new" | "edit" | "closure" | null>(null);
+  const admin = user.role === "admin";
+  const refresh = useCallback(() => setVersion((value) => value + 1), []);
+  const openProject = useCallback((project: Project) => {
+    setSelected(project);
+  }, []);
+  useEffect(() => {
+    let current = true;
+    Promise.all([
+      api<Department[]>("/departments"),
+      api<Researcher[]>("/researchers"),
+    ])
+      .then(([d, r]) => {
+        if (current) {
+          setDepartments(d);
+          setResearchers(r);
+          setDirectoryError("");
+        }
+      })
+      .catch((e) => {
+        if (current) setDirectoryError(messageOf(e));
+      });
+    return () => {
+      current = false;
+    };
+  }, [version]);
+  useEffect(() => {
+    let current = true;
+    setDashboardLoading(true);
+    api<Dashboard>("/dashboard")
+      .then((data) => {
+        if (current) {
+          setDashboard(data);
+          setDashboardError("");
+        }
+      })
+      .catch((e) => {
+        if (current) setDashboardError(messageOf(e));
+      })
+      .finally(() => {
+        if (current) setDashboardLoading(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [version]);
+  useEffect(() => {
+    let current = true;
+    setProjectLoading(true);
+    const params = new URLSearchParams({
+      page: String(page),
+      page_size: "10",
+      sort,
+    });
+    if (search) params.set("q", search);
+    if (department) params.set("department_id", department);
+    if (level) params.set("level", level);
+    if (audit) params.set("audit_status", audit);
+    api<Page>(`/projects?${params}`)
+      .then((data) => {
+        if (current) {
+          setProjects(data);
+          setProjectError("");
+        }
+      })
+      .catch((e) => {
+        if (current) setProjectError(messageOf(e));
+      })
+      .finally(() => {
+        if (current) setProjectLoading(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [search, department, level, audit, sort, page, version]);
+  function changeScreen(next: Screen) {
+    setScreen(next);
+    setMenuOpen(false);
+  }
+  function saved(project: Project) {
+    setForm(null);
+    if (selected || form === "new") setSelected(project);
+    refresh();
+  }
+  const totalPages = Math.max(
+    1,
+    Math.ceil(projects.total / projects.page_size),
+  );
+  return (
+    <div className="app-shell">
+      {menuOpen && (
+        <button
+          className="mobile-backdrop"
+          onClick={() => setMenuOpen(false)}
+          aria-label="关闭导航"
+        />
+      )}
+      <aside id="workspace-navigation" className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
+        <div className="sidebar-brand">
+          <div className="brand-mark">
+            <FlaskConical size={19} strokeWidth={1.75} />
+          </div>
+          <div>
+            <strong>科研项目管理</strong>
+          </div>
+        </div>
+        <div className="nav-label">工作空间</div>
+        <nav className="nav-group" aria-label="工作空间">
+          <button
+            className={screen === "overview" ? "active" : ""}
+            aria-current={screen === "overview" ? "page" : undefined}
+            onClick={() => changeScreen("overview")}
+          >
+            <LayoutDashboard size={18} strokeWidth={1.75} /> 科研总览
+          </button>
+          <button
+            className={screen === "projects" ? "active" : ""}
+            aria-current={screen === "projects" ? "page" : undefined}
+            onClick={() => changeScreen("projects")}
+          >
+            <ClipboardList size={18} strokeWidth={1.75} /> 项目台账
+          </button>
+        </nav>
+        <div className="nav-label">基础资料</div>
+        <nav className="nav-group" aria-label="基础资料">
+          <button
+            className={screen === "departments" ? "active" : ""}
+            aria-current={screen === "departments" ? "page" : undefined}
+            onClick={() => changeScreen("departments")}
+          >
+            <Building2 size={18} strokeWidth={1.75} /> 部门管理
+          </button>
+          <button
+            className={screen === "researchers" ? "active" : ""}
+            aria-current={screen === "researchers" ? "page" : undefined}
+            onClick={() => changeScreen("researchers")}
+          >
+            <Users size={18} strokeWidth={1.75} /> 科研人员
+          </button>
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="sidebar-user">
+            <div className="user-avatar">
+              {user.username.slice(0, 1).toUpperCase()}
+            </div>
+            <div>
+              <strong>{user.username}</strong>
+              <small>{admin ? "管理员" : "只读账号"}</small>
+            </div>
+            <button
+              className="icon-button"
+              onClick={logout}
+              aria-label="退出登录"
+              title="退出登录"
+            >
+              <LogOut size={17} strokeWidth={1.75} />
+            </button>
+          </div>
+        </div>
+      </aside>
+      <main className="main-content">
+        <header className="topbar">
+          <button
+            className="icon-button mobile-menu-button"
+            onClick={() => setMenuOpen(true)}
+            aria-label="打开导航"
+            aria-controls="workspace-navigation"
+            aria-expanded={menuOpen}
+          >
+            <Menu size={19} strokeWidth={1.75} />
+          </button>
+          <nav className="topbar-title" aria-label="面包屑">
+            <span>科研项目管理</span>
+            <ChevronRight size={13} aria-hidden="true" strokeWidth={1.75} />
+            <span aria-current="page">{screenTitles[screen]}</span>
+          </nav>
+          <div className="topbar-right">
+            <span className="topbar-date">
+              <CalendarDays size={15} strokeWidth={1.75} />{" "}
+              {new Intl.DateTimeFormat("zh-CN", {
+                year: "numeric",
+                month: "long",
+                day: "numeric",
+              }).format(new Date())}
+            </span>
+            <div className="topbar-avatar">
+              {user.username.slice(0, 1).toUpperCase()}
+            </div>
+          </div>
+        </header>
+        <div className="page-content">
+          {directoryError && (
+            <ErrorNotice>基础资料加载失败：{directoryError}</ErrorNotice>
+          )}
+          {screen === "overview" && (
+            <Overview
+              data={dashboard}
+              loading={dashboardLoading}
+              error={dashboardError}
+              openProjects={() => changeScreen("projects")}
+              openProject={openProject}
+              revision={version}
+            />
+          )}
+          {screen === "projects" && (
+            <>
+              <div className="page-heading">
+                <div>
+                  <h1>项目台账</h1>
+                </div>
+                {admin && (
+                  <Button onClick={() => setForm("new")}>
+                    <Plus size={17} strokeWidth={1.75} /> 新建项目
+                  </Button>
+                )}
+              </div>
+              <Card className="ledger">
+                <div className="ledger-head">
+                  <h2>全部项目 <span>{projects.total}</span></h2>
+                </div>
+                <div className="filters">
+                  <form
+                    className="search-box"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setSearch(query.trim());
+                      setPage(1);
+                    }}
+                  >
+                    <Search size={17} strokeWidth={1.75} />
+                    <Input
+                      aria-label="搜索项目名称"
+                      placeholder="搜索项目名称"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                    />
+                    <button type="submit">搜索</button>
+                  </form>
+                  <Select
+                    aria-label="筛选所属部门"
+                    value={department}
+                    onChange={(e) => {
+                      setDepartment(e.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    <option value="">全部部门</option>
+                    {departments.map((x) => (
+                      <option value={x.id} key={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    aria-label="筛选项目级别"
+                    value={level}
+                    onChange={(e) => {
+                      setLevel(e.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    <option value="">全部级别</option>
+                    {levels.map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </Select>
+                  <Select
+                    aria-label="筛选审计状态"
+                    value={audit}
+                    onChange={(e) => {
+                      setAudit(e.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    <option value="">全部审计状态</option>
+                    <option value="pending">待审计</option>
+                    <option value="pass">已通过</option>
+                    <option value="fail">未通过</option>
+                  </Select>
+                  <div className="sort-control">
+                    <ArrowDownUp size={15} aria-hidden="true" strokeWidth={1.75} />
+                    <Select
+                      aria-label="项目排序"
+                      value={sort}
+                      onChange={(e) => {
+                        setSort(e.target.value);
+                        setPage(1);
+                      }}
+                    >
+                      <option value="created_desc">最近创建</option>
+                      <option value="project_no_desc">项目编号</option>
+                      <option value="name_asc">项目名称</option>
+                      <option value="budget_desc">经费从高到低</option>
+                    </Select>
+                  </div>
+                  {(search || department || level || audit) && (
+                    <button
+                      className="reset-button"
+                      onClick={() => {
+                        setQuery("");
+                        setSearch("");
+                        setDepartment("");
+                        setLevel("");
+                        setAudit("");
+                        setPage(1);
+                      }}
+                    >
+                      重置筛选
+                    </button>
+                  )}
+                </div>
+                {projectError && (
+                  <div className="ledger-error">
+                    <ErrorNotice>{projectError}</ErrorNotice>
+                  </div>
+                )}
+                {projectLoading ? (
+                  <div className="table-loading">正在加载项目…</div>
+                ) : projects.items.length ? (
+                  <ProjectTable projects={projects.items} open={openProject} />
+                ) : (
+                  <Empty
+                    title="没有找到项目"
+                    description={
+                      search || department || level || audit
+                        ? "试试调整筛选条件。"
+                        : "录入项目后，项目台账将显示在这里。"
+                    }
+                  />
+                )}
+                <div className="pagination">
+                  <span>
+                    共 {projects.total} 项 · 第 {page} / {totalPages} 页
+                  </span>
+                  <div>
+                    <button
+                      disabled={page <= 1}
+                      onClick={() => setPage(page - 1)}
+                      aria-label="上一页"
+                    >
+                      <ChevronLeft size={16} strokeWidth={1.75} />
+                    </button>
+                    <span>{page}</span>
+                    <button
+                      disabled={page >= totalPages}
+                      onClick={() => setPage(page + 1)}
+                      aria-label="下一页"
+                    >
+                      <ChevronRight size={16} strokeWidth={1.75} />
+                    </button>
+                  </div>
+                </div>
+              </Card>
+            </>
+          )}
+          {(screen === "departments" || screen === "researchers") && (
+            <Directory
+              kind={screen}
+              departments={departments}
+              researchers={researchers}
+              admin={admin}
+              reload={refresh}
+            />
+          )}
+        </div>
+      </main>
+      {selected && !form && (
+        <Detail
+          project={selected}
+          admin={admin}
+          onClose={() => setSelected(null)}
+          onEdit={() => setForm("edit")}
+          onClosure={() => setForm("closure")}
+        />
+      )}
+      {(form === "new" || form === "edit") && (
+        <ProjectForm
+          project={form === "edit" ? selected : null}
+          departments={departments}
+          researchers={researchers}
+          onClose={() => setForm(null)}
+          onSaved={saved}
+        />
+      )}
+      {form === "closure" && selected && (
+        <ClosureForm
+          project={selected}
+          onClose={() => setForm(null)}
+          onSaved={saved}
+        />
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  const [user, setUser] = useState<User | null>(null),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState("");
+  useEffect(() => {
+    let current = true;
+    api<User>("/auth/me")
+      .then((value) => {
+        if (current) setUser(value);
+      })
+      .catch((e) => {
+        if (current && !(e instanceof ApiError && e.status === 401))
+          setError(messageOf(e));
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, []);
+  async function logout() {
+    try {
+      await api("/auth/logout", send("POST"));
+      setUser(null);
+    } catch (e) {
+      setError(messageOf(e));
+    }
+  }
+  if (loading)
+    return (
+      <div className="app-loading">
+        <FlaskConical size={24} strokeWidth={1.75} /> 正在进入工作空间…
+      </div>
+    );
+  return (
+    <>
+      {error && (
+        <div className="global-error">
+          <ErrorNotice>
+            {error}{" "}
+            <button onClick={() => setError("")} aria-label="关闭">
+              ×
+            </button>
+          </ErrorNotice>
+        </div>
+      )}
+      {user ? (
+        <Workspace user={user} logout={logout} />
+      ) : (
+        <Login
+          onLogin={(value) => {
+            setError("");
+            setUser(value);
+          }}
+        />
+      )}
+    </>
+  );
+}
