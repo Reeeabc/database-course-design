@@ -14,14 +14,14 @@ import {
 } from "@tanstack/react-table";
 import * as Dialog from "./components/ui/dialog";
 import { Badge, Button, Card, Empty, ErrorNotice, Field, Input, Select, Status } from "./components/ui/primitives";
+import { SegmentedControl, type SegmentedOption } from "./components/ui/SegmentedControl";
 import { ToastViewport, useToasts, type ToastTone } from "./components/ui/Toast";
 import Overview from "./Overview";
 import ProjectSearch from "./ProjectSearch";
-import { DepartmentOverview, SidebarProgress } from "./WorkspaceInsights";
+import { DepartmentOverview } from "./WorkspaceInsights";
 import {
   ArrowDownUp,
   Building2,
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
   CircleHelp,
@@ -30,7 +30,6 @@ import {
   FlaskConical,
   LayoutDashboard,
   LogOut,
-  Menu,
   Pencil,
   Plus,
   Search,
@@ -56,12 +55,6 @@ import {
 
 
 type Screen = "overview" | "projects" | "departments" | "researchers";
-const screenTitles: Record<Screen, string> = {
-  overview: "科研总览",
-  projects: "项目台账",
-  departments: "部门管理",
-  researchers: "科研人员",
-};
 type ProjectDraft = {
   name: string;
   department_id: string;
@@ -1311,8 +1304,7 @@ function Workspace({
   logout: () => void;
   notify: (message: string, tone?: ToastTone) => void;
 }) {
-  const [screen, setScreen] = useState<Screen>("overview"),
-    [menuOpen, setMenuOpen] = useState(false);
+  const [screen, setScreen] = useState<Screen>("overview");
   const [departments, setDepartments] = useState<Department[]>([]),
     [researchers, setResearchers] = useState<Researcher[]>([]),
     [directoryError, setDirectoryError] = useState("");
@@ -1408,7 +1400,6 @@ function Workspace({
   }, [search, department, level, audit, sort, page, version]);
   function changeScreen(next: Screen) {
     setScreen(next);
-    setMenuOpen(false);
   }
   function openAudit(status: AuditStatus) {
     changeScreen("projects");
@@ -1436,120 +1427,84 @@ function Workspace({
     1,
     Math.ceil(projects.total / projects.page_size),
   );
+  const pendingCount = dashboard?.pending_audit_count ?? 0;
+  const navOptions: SegmentedOption<Screen>[] = useMemo(
+    () => [
+      { value: "overview", label: "科研总览", icon: <LayoutDashboard size={15} strokeWidth={1.85} aria-hidden="true" /> },
+      {
+        value: "projects",
+        label: "项目台账",
+        icon: <ClipboardList size={15} strokeWidth={1.85} aria-hidden="true" />,
+        badge: pendingCount > 0 ? pendingCount : undefined,
+      },
+      { value: "departments", label: "部门管理", icon: <Building2 size={15} strokeWidth={1.85} aria-hidden="true" /> },
+      { value: "researchers", label: "科研人员", icon: <Users size={15} strokeWidth={1.85} aria-hidden="true" /> },
+    ],
+    [pendingCount],
+  );
+  const mobileNavItems: { value: Screen; label: string; icon: typeof LayoutDashboard; dot?: boolean }[] = [
+    { value: "overview", label: "总览", icon: LayoutDashboard },
+    { value: "projects", label: "台账", icon: ClipboardList, dot: pendingCount > 0 },
+    { value: "departments", label: "部门", icon: Building2 },
+    { value: "researchers", label: "人员", icon: Users },
+  ];
   return (
     <div className="app-shell">
-      {menuOpen && (
-        <button
-          className="mobile-backdrop"
-          onClick={() => setMenuOpen(false)}
-          aria-label="关闭导航"
-        />
-      )}
-      <aside id="workspace-navigation" className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
-        <div className="sidebar-brand">
-          <div className="brand-mark">
-            <FlaskConical size={19} strokeWidth={1.75} />
-          </div>
-          <div>
-            <strong>科研项目管理</strong>
-          </div>
-        </div>
-        <div className="nav-label">工作空间</div>
-        <nav className="nav-group" aria-label="工作空间">
+      <div className="floating-nav-wrap">
+        <header className="floating-nav">
           <button
-            className={screen === "overview" ? "active" : ""}
-            aria-current={screen === "overview" ? "page" : undefined}
+            type="button"
+            className="nav-brand"
             onClick={() => changeScreen("overview")}
+            aria-label="返回科研总览"
           >
-            <LayoutDashboard size={18} strokeWidth={1.75} /> 科研总览
+            <span className="brand-mark" aria-hidden="true">
+              <FlaskConical size={18} strokeWidth={1.9} />
+            </span>
+            <strong>科研项目管理</strong>
           </button>
-          <button
-            className={screen === "projects" ? "active" : ""}
-            aria-current={screen === "projects" ? "page" : undefined}
-            onClick={() => changeScreen("projects")}
-          >
-            <ClipboardList size={18} strokeWidth={1.75} /> 项目台账
-          </button>
-        </nav>
-        <div className="nav-label">基础资料</div>
-        <nav className="nav-group" aria-label="基础资料">
-          <button
-            className={screen === "departments" ? "active" : ""}
-            aria-current={screen === "departments" ? "page" : undefined}
-            onClick={() => changeScreen("departments")}
-          >
-            <Building2 size={18} strokeWidth={1.75} /> 部门管理
-          </button>
-          <button
-            className={screen === "researchers" ? "active" : ""}
-            aria-current={screen === "researchers" ? "page" : undefined}
-            onClick={() => changeScreen("researchers")}
-          >
-            <Users size={18} strokeWidth={1.75} /> 科研人员
-          </button>
-        </nav>
-        <div className="sidebar-bottom">
-          <SidebarProgress dashboard={dashboard} onPending={() => openAudit("pending")} />
-          <div className="sidebar-identity">
-            <div className="topbar-avatar" aria-hidden="true">{user.username.slice(0, 1).toUpperCase()}</div>
-            <div className="sidebar-identity-info">
-              <strong>{user.username}</strong>
-              <small>{admin ? "管理员" : "只读账号"}</small>
-            </div>
-          </div>
-        </div>
-      </aside>
-      <main className="main-content">
-        <header className="topbar">
-          <div className="topbar-inner">
-            <button
-              className="icon-button mobile-menu-button"
-              onClick={() => setMenuOpen(true)}
-              aria-label="打开导航"
-              aria-controls="workspace-navigation"
-              aria-expanded={menuOpen}
-            >
-              <Menu size={19} strokeWidth={1.75} />
-            </button>
-            <nav className="topbar-title" aria-label="面包屑">
-              <span>科研项目管理</span>
-              <ChevronRight size={13} aria-hidden="true" strokeWidth={1.75} />
-              <span aria-current="page">{screenTitles[screen]}</span>
-            </nav>
-            <div className="topbar-right">
-              <ProjectSearch onSelect={openProject} />
-              <span className="topbar-date">
-                <CalendarDays size={15} strokeWidth={1.75} />{" "}
-                {new Intl.DateTimeFormat("zh-CN", {
-                  year: "numeric",
-                  month: "long",
-                  day: "numeric",
-                }).format(new Date())}
-              </span>
-              <div className="topbar-user">
-                <div className="topbar-avatar" title={user.username}>
-                  {user.username.slice(0, 1).toUpperCase()}
-                </div>
-                <div className="topbar-user-info">
-                  <strong>{user.username}</strong>
-                  <small>{admin ? "管理员" : "只读账号"}</small>
-                </div>
-                <button
-                  className="icon-button topbar-sign-out"
-                  onClick={logout}
-                  aria-label="退出登录"
-                  title="退出登录"
-                >
-                  <LogOut size={18} strokeWidth={1.75} />
-                </button>
+          <nav className="floating-nav-center" aria-label="主导航">
+            <SegmentedControl
+              mode="nav"
+              ariaLabel="切换工作区页面"
+              options={navOptions}
+              value={screen}
+              onChange={changeScreen}
+            />
+          </nav>
+          <div className="floating-nav-actions">
+            <ProjectSearch onSelect={openProject} />
+            <div className="nav-user">
+              <div
+                className={`topbar-avatar ${admin ? "" : "topbar-avatar-viewer"}`}
+                title={`${user.username}（${admin ? "管理员" : "只读账号"}）`}
+                aria-hidden="true"
+              >
+                {user.username.slice(0, 1).toUpperCase()}
               </div>
+              <div className="nav-user-info">
+                <strong>{user.username}</strong>
+                <small>{admin ? "管理员" : "只读账号"}</small>
+              </div>
+              <button
+                type="button"
+                className="icon-button topbar-sign-out"
+                onClick={logout}
+                aria-label="退出登录"
+                title="退出登录"
+              >
+                <LogOut size={17} strokeWidth={1.8} />
+              </button>
             </div>
           </div>
         </header>
+      </div>
+      <main className="main-content">
         <div className="page-content">
           {directoryError && (
             <ErrorNotice>基础资料加载失败：{directoryError}</ErrorNotice>
           )}
+          <div className="screen-stage" key={screen}>
           {screen === "overview" && (
             <Overview
               data={dashboard}
@@ -1723,8 +1678,28 @@ function Workspace({
               notify={notify}
             />
           )}
+          </div>
         </div>
       </main>
+      <nav className="mobile-dock" aria-label="移动端主导航">
+        {mobileNavItems.map((item) => {
+          const Icon = item.icon;
+          const active = screen === item.value;
+          return (
+            <button
+              key={item.value}
+              type="button"
+              className={`mobile-dock-item ${active ? "mobile-dock-item-active" : ""}`}
+              aria-current={active ? "page" : undefined}
+              onClick={() => changeScreen(item.value)}
+            >
+              <Icon size={19} strokeWidth={active ? 2.1 : 1.75} aria-hidden="true" />
+              <span>{item.label}</span>
+              {item.dot && <span className="mobile-dock-dot" aria-label="存在待审项目" />}
+            </button>
+          );
+        })}
+      </nav>
       {selected && !form && (
         <Detail
           project={selected}
