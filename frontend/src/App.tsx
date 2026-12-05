@@ -1601,7 +1601,7 @@ function Workspace({
               </div>
               <Card className="ledger">
                 <div className="ledger-toolbar">
-                  <div className="ledger-toolbar-top">
+                  <div className="ledger-toolbar-row">
                     <div className="ledger-status-tabs">
                       <SegmentedControl
                         size="sm"
@@ -1615,83 +1615,83 @@ function Workspace({
                         }}
                       />
                     </div>
-                    <form
-                      className="search-box ledger-search"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        setSearch(query.trim());
-                        setPage(1);
-                      }}
-                    >
-                      <Search size={16} strokeWidth={1.85} aria-hidden="true" />
-                      <Input
-                        aria-label="搜索项目名称或编号"
-                        placeholder="搜索项目名称或编号"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                      />
-                      {query && (
-                        <button
-                          type="button"
-                          className="search-clear"
-                          aria-label="清空搜索"
-                          onClick={() => {
-                            setQuery("");
-                            setSearch("");
-                            setPage(1);
-                          }}
-                        >
-                          <X size={14} strokeWidth={2} />
-                        </button>
-                      )}
-                    </form>
-                  </div>
-                  <div className="ledger-toolbar-bottom">
-                    <div className="filters">
-                      <Select
-                        aria-label="筛选所属部门"
-                        value={department}
-                        onChange={(e) => {
-                          setDepartment(e.target.value);
-                          setPage(1);
-                        }}
-                      >
-                        <option value="">全部部门</option>
-                        {departments.map((x) => (
-                          <option value={x.id} key={x.id}>
-                            {x.name}
-                          </option>
-                        ))}
-                      </Select>
-                      <Select
-                        aria-label="筛选项目级别"
-                        value={level}
-                        onChange={(e) => {
-                          setLevel(e.target.value);
-                          setPage(1);
-                        }}
-                      >
-                        <option value="">全部级别</option>
-                        {levels.map((x) => (
-                          <option key={x}>{x}</option>
-                        ))}
-                      </Select>
-                      <div className="sort-control">
-                        <ArrowDownUp size={14} aria-hidden="true" strokeWidth={1.85} />
+                    <div className="ledger-toolbar-controls">
+                      <div className="filters">
                         <Select
-                          aria-label="项目排序"
-                          value={sort}
+                          aria-label="筛选所属部门"
+                          value={department}
                           onChange={(e) => {
-                            setSort(e.target.value);
+                            setDepartment(e.target.value);
                             setPage(1);
                           }}
                         >
-                          <option value="created_desc">最近创建</option>
-                          <option value="project_no_desc">项目编号</option>
-                          <option value="name_asc">项目名称</option>
-                          <option value="budget_desc">经费从高到低</option>
+                          <option value="">全部部门</option>
+                          {departments.map((x) => (
+                            <option value={x.id} key={x.id}>
+                              {x.name}
+                            </option>
+                          ))}
                         </Select>
+                        <Select
+                          aria-label="筛选项目级别"
+                          value={level}
+                          onChange={(e) => {
+                            setLevel(e.target.value);
+                            setPage(1);
+                          }}
+                        >
+                          <option value="">全部级别</option>
+                          {levels.map((x) => (
+                            <option key={x}>{x}</option>
+                          ))}
+                        </Select>
+                        <div className="sort-control">
+                          <ArrowDownUp size={14} aria-hidden="true" strokeWidth={1.85} />
+                          <Select
+                            aria-label="项目排序"
+                            value={sort}
+                            onChange={(e) => {
+                              setSort(e.target.value);
+                              setPage(1);
+                            }}
+                          >
+                            <option value="created_desc">最近创建</option>
+                            <option value="project_no_desc">项目编号</option>
+                            <option value="name_asc">项目名称</option>
+                            <option value="budget_desc">经费从高到低</option>
+                          </Select>
+                        </div>
                       </div>
+                      <form
+                        className="search-box ledger-search"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          setSearch(query.trim());
+                          setPage(1);
+                        }}
+                      >
+                        <Search size={16} strokeWidth={1.85} aria-hidden="true" />
+                        <Input
+                          aria-label="搜索项目名称或编号"
+                          placeholder="搜索项目名称或编号"
+                          value={query}
+                          onChange={(e) => setQuery(e.target.value)}
+                        />
+                        {query && (
+                          <button
+                            type="button"
+                            className="search-clear"
+                            aria-label="清空搜索"
+                            onClick={() => {
+                              setQuery("");
+                              setSearch("");
+                              setPage(1);
+                            }}
+                          >
+                            <X size={14} strokeWidth={2} />
+                          </button>
+                        )}
+                      </form>
                     </div>
                   </div>
                   {(search || department || level || audit) && (
