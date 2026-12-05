@@ -4,7 +4,15 @@ import os
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.engine import Connection
@@ -16,7 +24,7 @@ from .config import (
     SESSION_SECURE,
 )
 from .db import engine
-from .security import verify_password
+from .security import MAX_PASSWORD_LENGTH, verify_password
 
 
 AuditStatus = Literal["pending", "pass", "fail"]
@@ -132,7 +140,9 @@ class ResearcherPatch(InputModel):
 
 class LoginInput(InputModel):
     username: str = Field(min_length=1, max_length=50)
-    password: str = Field(min_length=1, max_length=512)
+    password: Annotated[
+        str, StringConstraints(strip_whitespace=False, min_length=1, max_length=MAX_PASSWORD_LENGTH)
+    ]
 
 
 def _validate_web_url(value: str, field_name: str) -> None:
@@ -215,7 +225,7 @@ def _validate_merged_input(model: type[InputModel], values: dict) -> dict:
     except ValidationError as error:
         raise HTTPException(
             status_code=422,
-            detail=error.errors(include_context=False, include_url=False),
+            detail=error.errors(include_context=False, include_input=False, include_url=False),
         ) from error
 
 
@@ -473,7 +483,7 @@ def update_researcher(researcher_id: int, payload: ResearcherPatch, user: Admin)
 @app.get("/api/projects")
 def list_projects(
     user: User,
-    q: str = "",
+    q: str = Query(default="", pattern=r"^[^\x00]*$"),
     department_id: int | None = None,
     level: ProjectLevel | None = None,
     audit_status: AuditStatus | None = None,
@@ -482,7 +492,7 @@ def list_projects(
     sort: Literal["created_desc", "project_no_desc", "name_asc", "budget_desc"] = "created_desc",
 ):
     filters = []
-    params: dict = {"limit": page_size, "offset": (page - 1) * page_size}
+    params: dict = {}
     if q.strip():
         filters.append("(project.name ILIKE :query OR project.project_no LIKE :query)")
         params["query"] = f"%{q.strip()}%"
@@ -506,7 +516,7 @@ def list_projects(
         "budget_desc": "project.budget DESC, project.project_no DESC",
     }[sort]
 
-    with engine.connect() as connection:
+    with engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection:
         total = connection.execute(
             text(
                 "SELECT count(*) FROM projects AS project "
@@ -515,10 +525,13 @@ def list_projects(
             ),
             params,
         ).scalar_one()
-        rows = connection.execute(
-            text(_PROJECT_SELECT + where + f" ORDER BY {order_by} LIMIT :limit OFFSET :offset"),
-            params,
-        ).mappings().all()
+        offset = (page - 1) * page_size
+        rows = []
+        if offset < total:
+            rows = connection.execute(
+                text(_PROJECT_SELECT + where + f" ORDER BY {order_by} LIMIT :limit OFFSET :offset"),
+                {**params, "limit": page_size, "offset": offset},
+            ).mappings().all()
     return {
         "items": [_project_from_row(row) for row in rows],
         "total": total,
@@ -661,7 +674,7 @@ def audit_history(project_no: str, user: User):
 
 @app.get("/api/dashboard")
 def dashboard(user: User):
-    with engine.connect() as connection:
+    with engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection:
         summary = connection.execute(
             text(
                 """

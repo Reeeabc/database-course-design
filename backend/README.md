@@ -42,14 +42,14 @@ uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
 
 账号命令通过 `ACCOUNT_DATABASE_URL` 使用数据库所有者连接。密码从标准输入读取，不写入命令参数：
 
-从 `backend/` 目录运行下列命令。未启用 `--password-stdin` 时，程序会隐藏输入并再次确认密码。自动化环境可以从安全输入管道提供密码，避免把密码放进命令参数。通过进程环境变量提供 `ACCOUNT_DATABASE_URL`，该连接应使用数据库所有者账号。
+从 `backend/` 目录运行下列命令。未启用 `--password-stdin` 时，程序会隐藏密码输入。自动化环境可以从安全输入管道提供密码，避免把密码放进命令参数。通过进程环境变量提供 `ACCOUNT_DATABASE_URL`，该连接应使用数据库所有者账号。
 
 ```sh
 python -m app.accounts upsert admin --role admin
 python -m app.accounts upsert reader --role viewer
 ```
 
-账号至少使用 12 位密码。密码以带随机盐的 scrypt 哈希存储。
+密码长度为 12 至 512 个字符，首尾空白也是密码的一部分。密码以带随机盐的 scrypt 哈希存储。
 
 ## API
 
@@ -61,3 +61,13 @@ python -m app.accounts upsert reader --role viewer
 - 部门和科研人员：`GET/POST/PATCH /api/departments`、`GET/POST/PATCH /api/researchers`。
 
 除健康检查外，业务读取需要登录。写操作只允许管理员。浏览器写入请求需要匹配 `APP_ORIGIN`，会话 Cookie 使用 HttpOnly 和 SameSite=Lax。
+
+## 后端验证
+
+安装后端依赖后，从仓库根目录运行回归测试。测试覆盖登录密码空白和项目编辑的日期错误响应，无需连接数据库。
+
+```sh
+PYTHONPATH=backend python -m unittest discover -s backend/tests -v
+```
+
+多表查询、权限和触发器的实测结果见[任务三运行验收记录](../docs/task3/verification.md)。

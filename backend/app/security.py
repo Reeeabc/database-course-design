@@ -4,6 +4,8 @@ import hmac
 import secrets
 
 
+MAX_PASSWORD_LENGTH = 512
+
 _SCRYPT_N = 2**15
 _SCRYPT_R = 8
 _SCRYPT_P = 1

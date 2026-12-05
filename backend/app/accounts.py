@@ -7,7 +7,7 @@ import sys
 
 from sqlalchemy import create_engine, text
 
-from .security import hash_password
+from .security import MAX_PASSWORD_LENGTH, hash_password
 
 
 def main() -> None:
@@ -24,8 +24,8 @@ def main() -> None:
         parser.error("username must contain 1 to 50 characters")
 
     password = sys.stdin.readline().rstrip("\r\n") if args.password_stdin else getpass.getpass()
-    if len(password) < 12:
-        parser.error("password must be at least 12 characters")
+    if not 12 <= len(password) <= MAX_PASSWORD_LENGTH:
+        parser.error(f"password must contain 12 to {MAX_PASSWORD_LENGTH} characters")
 
     password_hash = hash_password(password)
     database_url = os.getenv("ACCOUNT_DATABASE_URL", os.getenv("DATABASE_URL", "")).strip()
