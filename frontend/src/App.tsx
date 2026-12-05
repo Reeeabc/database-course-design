@@ -41,6 +41,8 @@ import {
   api,
   ApiError,
   auditLabel,
+  fetchAllProjects,
+  isClosedProject,
   money,
   send,
   type AuditStatus,
@@ -1354,6 +1356,7 @@ function Workspace({
   const [screen, setScreen] = useState<Screen>("overview");
   const [departments, setDepartments] = useState<Department[]>([]),
     [researchers, setResearchers] = useState<Researcher[]>([]),
+    [allProjects, setAllProjects] = useState<Project[]>([]),
     [directoryError, setDirectoryError] = useState("");
   const [dashboard, setDashboard] = useState<Dashboard | null>(null),
     [dashboardError, setDashboardError] = useState(""),
@@ -1366,8 +1369,11 @@ function Workspace({
     [department, setDepartment] = useState(""),
     [level, setLevel] = useState(""),
     [audit, setAudit] = useState<AuditFilter>(""),
+    [closureFilter, setClosureFilter] = useState<"" | "closed" | "open">(""),
+    [leaderId, setLeaderId] = useState(""),
     [sort, setSort] = useState("created_desc"),
     [page, setPage] = useState(1),
+    [pageSize, setPageSize] = useState(10),
     [version, setVersion] = useState(0);
   const [selected, setSelected] = useState<Project | null>(null),
     [form, setForm] = useState<"new" | "edit" | "closure" | null>(null),
@@ -1399,24 +1405,24 @@ function Workspace({
     return () => window.clearTimeout(timer);
   }, [highlightedNo]);
   useEffect(() => {
-    let current = true;
+    const controller = new AbortController();
     Promise.all([
-      api<Department[]>("/departments"),
-      api<Researcher[]>("/researchers"),
+      api<Department[]>("/departments", { signal: controller.signal }),
+      api<Researcher[]>("/researchers", { signal: controller.signal }),
+      fetchAllProjects(controller.signal).catch(() => [] as Project[]),
     ])
-      .then(([d, r]) => {
-        if (current) {
+      .then(([d, r, all]) => {
+        if (!controller.signal.aborted) {
           setDepartments(d);
           setResearchers(r);
+          setAllProjects(all);
           setDirectoryError("");
         }
       })
       .catch((e) => {
-        if (current) setDirectoryError(messageOf(e));
+        if (!controller.signal.aborted) setDirectoryError(messageOf(e));
       });
-    return () => {
-      current = false;
-    };
+    return () => controller.abort();
   }, [version]);
   useEffect(() => {
     let current = true;
@@ -1477,6 +1483,8 @@ function Workspace({
     setDepartment("");
     setLevel("");
     setAudit("");
+    setClosureFilter("");
+    setLeaderId("");
     setPage(1);
   }
   function openDepartment(departmentId: string) {
@@ -1486,6 +1494,8 @@ function Workspace({
     setDepartment(departmentId);
     setLevel("");
     setAudit("");
+    setClosureFilter("");
+    setLeaderId("");
     setPage(1);
   }
   function openAudit(status: AuditStatus) {
@@ -1495,6 +1505,41 @@ function Workspace({
     setDepartment("");
     setLevel("");
     setAudit(status);
+    setClosureFilter("");
+    setLeaderId("");
+    setPage(1);
+  }
+  function openClosedProjects() {
+    changeScreen("projects");
+    setQuery("");
+    setSearch("");
+    setDepartment("");
+    setLevel("");
+    setAudit("");
+    setClosureFilter("closed");
+    setLeaderId("");
+    setPage(1);
+  }
+  function openLevel(nextLevel: string) {
+    changeScreen("projects");
+    setQuery("");
+    setSearch("");
+    setDepartment("");
+    setLevel(nextLevel);
+    setAudit("");
+    setClosureFilter("");
+    setLeaderId("");
+    setPage(1);
+  }
+  function openLeader(nextLeaderId: string) {
+    changeScreen("projects");
+    setQuery("");
+    setSearch("");
+    setDepartment("");
+    setLevel("");
+    setAudit("");
+    setClosureFilter("");
+    setLeaderId(nextLeaderId);
     setPage(1);
   }
   function saved(project: Project) {
@@ -1560,15 +1605,7 @@ function Workspace({
               researchers={researchers}
               onSelectProject={openProject}
               onSelectDepartment={openDepartment}
-              onSelectResearcher={(researcher) => {
-                changeScreen("projects");
-                setQuery(researcher.name);
-                setSearch(researcher.name);
-                setDepartment("");
-                setLevel("");
-                setAudit("");
-                setPage(1);
-              }}
+              onSelectResearcher={(researcher) => openLeader(String(researcher.id))}
             />
             <div className="nav-user">
               <div
@@ -1605,12 +1642,15 @@ function Workspace({
             <Overview
               data={dashboard}
               departments={departments}
+              allProjects={allProjects}
               loading={dashboardLoading}
               error={dashboardError}
               openProjects={openAllProjects}
               openProject={openProject}
               onAuditSelect={openAudit}
+              onClosedSelect={openClosedProjects}
               onDepartmentSelect={openDepartment}
+              onLevelSelect={openLevel}
               onNewProject={admin ? () => setForm("new") : undefined}
               revision={version}
             />

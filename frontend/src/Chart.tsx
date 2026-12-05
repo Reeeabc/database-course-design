@@ -14,7 +14,7 @@ const axisNumber = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
 const compactNumber = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 1 });
 const wholeNumber = new Intl.NumberFormat("zh-CN");
 const numericFont = '"Cascadia Mono", Consolas, "Courier New", monospace';
-const axisMargins = { left: 44, right: 12 };
+const axisMargins = { left: 46, right: 16 };
 const axisWidth = axisMargins.left + axisMargins.right;
 
 export default function Chart({
@@ -29,29 +29,29 @@ export default function Chart({
   onSelectRef.current = onSelectDepartment;
 
   const sorted = useMemo(
-    () => [...data].sort((a, b) => Number(b.total_budget) - Number(a.total_budget)),
+    () => [...data].sort((a, b) => Number(b.total_budget) - Number(a.total_budget) || a.name.localeCompare(b.name, "zh-CN")),
     [data],
   );
-  const labelLength = Math.max(4, ...sorted.map((item) => money(item.total_budget).length));
-  const minWidth = axisWidth + Math.max(1, sorted.length) * Math.max(72, labelLength * 8 + 22);
+  const labelLength = Math.max(5, ...sorted.map((item) => money(item.total_budget).length + 2));
+  const minWidth = axisWidth + Math.max(1, sorted.length) * Math.max(88, labelLength * 8.5 + 28);
 
   useEffect(() => {
     const element = ref.current;
     if (!element || !sorted.length) return;
     const styles = getComputedStyle(element);
-    const brand = styles.getPropertyValue("--brand").trim() || "#3366FF";
-    const brandHover = styles.getPropertyValue("--brand-hover").trim() || "#2553E8";
-    const mutedColor = styles.getPropertyValue("--muted").trim() || "#64748B";
+    const brand = styles.getPropertyValue("--brand").trim() || "#2F5FF6";
+    const brandHover = styles.getPropertyValue("--brand-hover").trim() || "#214CE0";
+    const mutedColor = styles.getPropertyValue("--muted").trim() || "#475569";
     const textColor = styles.color || "#0F172A";
-    const gridColor = "#E6ECF5";
+    const gridColor = "#E2E8F0";
     const motion = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fill = new echarts.graphic.LinearGradient(0, 0, 0, 1, [
       { offset: 0, color: brand },
-      { offset: 1, color: "#7AA8FF" },
+      { offset: 1, color: "#6F9EFF" },
     ]);
     const hoverFill = new echarts.graphic.LinearGradient(0, 0, 0, 1, [
       { offset: 0, color: brandHover },
-      { offset: 1, color: "#5C95FF" },
+      { offset: 1, color: "#528BFF" },
     ]);
     const chart = echarts.init(element);
     const resize = () => {
@@ -59,8 +59,8 @@ export default function Chart({
       chart.setOption({
         xAxis: {
           axisLabel: {
-            fontSize: element.clientWidth < 365 ? 11 : 12,
-            width: Math.max(52, (element.clientWidth - axisWidth) / sorted.length - 6),
+            fontSize: element.clientWidth < 365 ? 11.5 : 12.5,
+            width: Math.max(60, (element.clientWidth - axisWidth) / sorted.length - 8),
           },
         },
       });
@@ -68,28 +68,28 @@ export default function Chart({
     const interactive = Boolean(onSelectRef.current);
     chart.setOption({
       animation: motion,
-      animationDuration: motion ? 560 : 0,
+      animationDuration: motion ? 520 : 0,
       animationEasing: "cubicOut",
-      animationDelay: motion ? (idx: number) => idx * 45 : 0,
+      animationDelay: motion ? (idx: number) => idx * 40 : 0,
       textStyle: { fontFamily: styles.fontFamily },
-      grid: { top: 40, bottom: 36, ...axisMargins },
+      grid: { top: 46, bottom: 38, ...axisMargins },
       tooltip: {
         trigger: "axis",
         renderMode: "richText",
         confine: true,
-        transitionDuration: motion ? 0.18 : 0,
-        backgroundColor: "rgba(255, 255, 255, 0.96)",
-        borderColor: "#DCE5F2",
+        transitionDuration: motion ? 0.16 : 0,
+        backgroundColor: "rgba(255, 255, 255, 0.98)",
+        borderColor: "#CBD5E1",
         borderWidth: 1,
-        borderRadius: 14,
-        shadowBlur: 24,
-        shadowOffsetY: 8,
+        borderRadius: 10,
+        shadowBlur: 20,
+        shadowOffsetY: 6,
         shadowColor: "rgba(15, 23, 42, .12)",
-        padding: [12, 15],
+        padding: [11, 14],
         textStyle: { color: textColor, fontSize: 12.5, lineHeight: 20 },
         axisPointer: {
           type: "shadow",
-          shadowStyle: { color: "rgba(51, 102, 255, .045)" },
+          shadowStyle: { color: "rgba(47, 95, 246, .045)" },
         },
         formatter: (points: TooltipPoint[]) => {
           const item = sorted[points[0]?.dataIndex];
@@ -105,17 +105,17 @@ export default function Chart({
         data: sorted.map((item) => item.name),
         axisTick: { show: false },
         axisLine: { lineStyle: { color: gridColor } },
-        axisLabel: { color: mutedColor, fontSize: 12, interval: 0, overflow: "truncate", margin: 14 },
+        axisLabel: { color: mutedColor, fontSize: 12.5, fontWeight: 500, interval: 0, overflow: "truncate", margin: 14 },
       },
       yAxis: {
         type: "value",
         min: 0,
         minInterval: 0.01,
-        boundaryGap: [0, "28%"],
+        boundaryGap: [0, "32%"],
         splitNumber: 4,
         axisLabel: {
           color: mutedColor,
-          fontSize: 11,
+          fontSize: 11.5,
           formatter: (value: number) => (value >= 100000 ? compactNumber : axisNumber).format(value),
         },
         splitLine: { lineStyle: { color: gridColor, type: "dashed" } },
@@ -125,29 +125,30 @@ export default function Chart({
         type: "bar",
         cursor: interactive ? "pointer" : "default",
         data: sorted.map((item) => Number(item.total_budget)),
-        barMaxWidth: 50,
+        barMaxWidth: 48,
         showBackground: true,
-        backgroundStyle: { color: "#F1F5FA", borderRadius: [10, 10, 0, 0] },
-        itemStyle: { color: fill, borderRadius: [10, 10, 0, 0] },
+        backgroundStyle: { color: "#F1F5FA", borderRadius: [8, 8, 0, 0] },
+        itemStyle: { color: fill, borderRadius: [8, 8, 0, 0] },
         emphasis: {
           itemStyle: {
             color: hoverFill,
-            shadowBlur: 18,
+            shadowBlur: 16,
             shadowOffsetY: 4,
-            shadowColor: "rgba(51, 102, 255, .28)",
+            shadowColor: "rgba(47, 95, 246, .26)",
           },
         },
         label: {
           show: true,
           position: "top",
-          distance: 8,
+          distance: 9,
           formatter: ({ dataIndex }: TooltipPoint) => {
             const item = sorted[dataIndex];
-            return `{budget|${money(item.total_budget)}万}\n{projects|${wholeNumber.format(item.project_count)}项}`;
+            return `{budget|${money(item.total_budget)}}{unit| 万}\n{projects|${wholeNumber.format(item.project_count)} 项}`;
           },
           rich: {
             budget: { color: textColor, fontFamily: numericFont, fontSize: 12.5, fontWeight: 700, lineHeight: 18 },
-            projects: { color: mutedColor, fontFamily: numericFont, fontSize: 11, fontWeight: 500, lineHeight: 14 },
+            unit: { color: mutedColor, fontSize: 11, fontWeight: 550, lineHeight: 18, padding: [0, 0, 0, 1] },
+            projects: { color: mutedColor, fontFamily: numericFont, fontSize: 11, fontWeight: 550, lineHeight: 15 },
           },
         },
       }],

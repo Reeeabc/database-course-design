@@ -1,17 +1,18 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import {
   ArrowUpRight,
   BadgeCheck,
   Banknote,
   ChevronRight,
-  CircleCheck,
   ClipboardList,
   Clock3,
+  Layers,
   Plus,
 } from "lucide-react";
 import {
   api,
   auditLabel,
+  isClosedProject,
   money,
   type AuditStatus,
   type Dashboard,
@@ -26,6 +27,12 @@ const Chart = lazy(() => import("./Chart"));
 const wholeNumber = new Intl.NumberFormat("zh-CN");
 const auditColors = { pass: "#10B981", pending: "#F59E0B", fail: "#F43F5E" };
 const auditOrder = ["pass", "pending", "fail"] as const;
+const levelMeta = [
+  { name: "国家级", color: "#2F5FF6" },
+  { name: "省部级", color: "#6366F1" },
+  { name: "市级", color: "#0EA5E9" },
+  { name: "校级", color: "#14B8A6" },
+] as const;
 const donutRadius = 52;
 const ringWidth = 10;
 const circumference = 2 * Math.PI * donutRadius;
@@ -35,12 +42,15 @@ type AuditCounts = Partial<Record<AuditStatus, number | null>>;
 type OverviewProps = {
   data: Dashboard | null;
   departments: Department[];
+  allProjects: Project[];
   loading: boolean;
   error: string;
   openProjects: () => void;
   openProject: (project: Project) => void;
   onAuditSelect: (status: AuditStatus) => void;
+  onClosedSelect: () => void;
   onDepartmentSelect: (departmentId: string) => void;
+  onLevelSelect: (level: string) => void;
   onNewProject?: () => void;
   revision: number;
 };
@@ -87,7 +97,7 @@ function AuditRing({
 
   return (
     <svg className="overview-donut-ring" viewBox="0 0 120 120" aria-hidden="true">
-      <circle cx={60} cy={60} r={donutRadius} stroke="#EEF2F8" strokeWidth={ringWidth} />
+      <circle cx={60} cy={60} r={donutRadius} stroke="#E8EEF6" strokeWidth={ringWidth} />
       {total ? active.map((status) => {
         const length = ((counts[status] ?? 0) / total) * circumference;
         const start = position;
@@ -119,12 +129,20 @@ function AuditRing({
   );
 }
 
-function AuditOverview({ counts, data, loading, retry, onAuditSelect }: {
+function AuditOverview({
+  counts,
+  data,
+  allProjects,
+  retry,
+  onAuditSelect,
+  onLevelSelect,
+}: {
   counts: AuditCounts;
   data: Dashboard | null;
-  loading: boolean;
+  allProjects: Project[];
   retry: () => void;
   onAuditSelect: (status: AuditStatus) => void;
+  onLevelSelect: (level: string) => void;
 }) {
   const [hovered, setHovered] = useState<AuditStatus | null>(null);
   const { pass, pending, fail } = counts;
@@ -139,11 +157,24 @@ function AuditOverview({ counts, data, loading, retry, onAuditSelect }: {
   const focusedCount = hovered ? counts[hovered] : displayTotal;
   const centerLabel = hovered ? auditLabel[hovered] : "项目总数";
 
+  const levelBreakdown = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of allProjects) {
+      map.set(p.level, (map.get(p.level) ?? 0) + 1);
+    }
+    const baseTotal = allProjects.length;
+    return levelMeta.map((item) => {
+      const count = map.get(item.name) ?? 0;
+      const pct = baseTotal > 0 ? (count / baseTotal) * 100 : 0;
+      return { ...item, count, pct };
+    });
+  }, [allProjects]);
+
   return (
     <section className="surface overview-panel overview-audit">
       <div className="overview-panel-head">
-        <h2>审计状态与结题概览</h2>
-        <span className="overview-hint">点击状态筛选</span>
+        <h2>审计状态分布</h2>
+        <span className="overview-hint">点击筛选台账</span>
       </div>
       <div className="overview-audit-body" aria-busy={auditLoading}>
         <div className="overview-donut">
@@ -187,13 +218,41 @@ function AuditOverview({ counts, data, loading, retry, onAuditSelect }: {
           <button type="button" className="overview-link" onClick={retry}>重试</button>
         </div>
       )}
-      <div className="overview-closed" aria-busy={loading}>
-        <div className="overview-closed-details">
-          <span className="overview-closed-icon"><CircleCheck size={18} aria-hidden="true" /></span>
-          <span>已结题 <strong>{data ? `${wholeNumber.format(data.closed_count)} 项` : "—"}</strong></span>
-          <span className="overview-closed-rate">结题率 <strong>{data ? percentage(data.closed_count, data.project_count) : "—"}</strong></span>
+      <div className="overview-levels" aria-label="项目级别分布">
+        <div className="overview-levels-head">
+          <span className="overview-levels-title">
+            <Layers size={14} strokeWidth={1.9} aria-hidden="true" />
+            项目级别构成
+          </span>
+          <span className="overview-levels-sub">点击级别下钻</span>
         </div>
-        <ProgressBar value={data ? ratio(data.closed_count, data.project_count) : null} label="项目结题进度" />
+        <div className="overview-levels-bar" aria-hidden="true">
+          {levelBreakdown.map((item) =>
+            item.count > 0 ? (
+              <span
+                key={item.name}
+                style={{ width: `${item.pct}%`, backgroundColor: item.color }}
+                title={`${item.name} ${item.count} 项（${item.pct.toFixed(0)}%）`}
+              />
+            ) : null,
+          )}
+        </div>
+        <div className="overview-levels-legend">
+          {levelBreakdown.map((item) => (
+            <button
+              key={item.name}
+              type="button"
+              className="overview-level-chip"
+              disabled={item.count === 0}
+              onClick={() => onLevelSelect(item.name)}
+              aria-label={`查看${item.name}项目（${item.count}项）`}
+            >
+              <span className="overview-level-dot" style={{ backgroundColor: item.color }} aria-hidden="true" />
+              <span>{item.name}</span>
+              <strong>{item.count}</strong>
+            </button>
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -202,12 +261,15 @@ function AuditOverview({ counts, data, loading, retry, onAuditSelect }: {
 export default function Overview({
   data,
   departments,
+  allProjects,
   loading,
   error,
   openProjects,
   openProject,
   onAuditSelect,
+  onClosedSelect,
   onDepartmentSelect,
+  onLevelSelect,
   onNewProject,
   revision,
 }: OverviewProps) {
@@ -314,6 +376,8 @@ export default function Overview({
       note: summary && count > 0 && `结题率 ${percentage(summary.closed_count, count)}`,
       progress: closedRate,
       progressLabel: "结题率",
+      onClick: onClosedSelect,
+      actionLabel: "查看已结题项目",
     },
     {
       title: "待审计",
@@ -321,7 +385,7 @@ export default function Overview({
       icon: Clock3,
       color: "amber",
       value: wholeNumber.format(summary?.pending_audit_count ?? 0),
-      note: summary && count > 0 && `待审 ${percentage(summary.pending_audit_count, count)}`,
+      note: summary && count > 0 && `占比 ${percentage(summary.pending_audit_count, count)}`,
       progress: ratio(summary?.pending_audit_count ?? 0, count),
       progressLabel: "待审计项目占比",
       onClick: () => onAuditSelect("pending"),
@@ -332,33 +396,12 @@ export default function Overview({
   return (
     <div className="overview">
       <div className="overview-header">
-        <div className="overview-header-title">
-          <h1 className="overview-heading">科研总览</h1>
-          {summary && (
-            <span className="overview-status-pill" aria-label={`全院结题进度 ${percentage(summary.closed_count, count)}`}>
-              <span className="overview-status-pill-dot" aria-hidden="true" />
-              全院结题 {summary.closed_count}/{count} · {percentage(summary.closed_count, count)}
-            </span>
-          )}
-        </div>
-        <div className="overview-header-actions">
-          {summary && summary.pending_audit_count > 0 && (
-            <button
-              type="button"
-              className="overview-pending-pill"
-              onClick={() => onAuditSelect("pending")}
-            >
-              <Clock3 size={14} strokeWidth={1.9} aria-hidden="true" />
-              <span>{summary.pending_audit_count} 项待审</span>
-              <ChevronRight size={13} strokeWidth={1.9} aria-hidden="true" />
-            </button>
-          )}
-          {onNewProject && (
-            <Button size="sm" onClick={onNewProject}>
-              <Plus size={15} strokeWidth={2} /> 新建项目
-            </Button>
-          )}
-        </div>
+        <h1 className="overview-heading">科研总览</h1>
+        {onNewProject && (
+          <Button size="sm" onClick={onNewProject}>
+            <Plus size={15} strokeWidth={2} /> 新建项目
+          </Button>
+        )}
       </div>
 
       {error && <ErrorNotice>{error}</ErrorNotice>}
@@ -369,11 +412,11 @@ export default function Overview({
             <>
               <div className="overview-kpi-top">
                 <span className="overview-kpi-icon">
-                  <card.icon size={21} strokeWidth={1.9} aria-hidden="true" />
+                  <card.icon size={20} strokeWidth={1.9} aria-hidden="true" />
                 </span>
                 {card.onClick && (
                   <span className="overview-kpi-arrow" aria-hidden="true">
-                    <ArrowUpRight size={16} strokeWidth={1.85} />
+                    <ArrowUpRight size={15} strokeWidth={1.9} />
                   </span>
                 )}
               </div>
@@ -382,7 +425,7 @@ export default function Overview({
                   <h2>{card.title}</h2>
                   {loading ? (
                     <div className="overview-kpi-skeleton">
-                      <Skeleton width={card.color === "hero" ? 132 : 76} height={32} radius={10} />
+                      <Skeleton width={card.color === "hero" ? 132 : 76} height={32} radius={8} />
                     </div>
                   ) : (
                     <div className="overview-kpi-value">
@@ -423,9 +466,7 @@ export default function Overview({
       <div className="overview-panels">
         <section className="surface overview-panel overview-comparison" aria-busy={loading}>
           <div className="overview-panel-head">
-            <div>
-              <h2>各部门经费与项目分布</h2>
-            </div>
+            <h2>各部门经费与项目分布</h2>
             <div className="overview-panel-meta">
               {departments.length > 0 && <span className="overview-hint">点击柱条筛选部门</span>}
               <span className="overview-unit">单位：万元</span>
@@ -433,12 +474,12 @@ export default function Overview({
           </div>
           {loading ? (
             <div className="overview-chart-skeleton" role="status" aria-label="正在加载统计数据">
-              <Skeleton width="100%" height={268} radius={14} />
+              <Skeleton width="100%" height={268} radius={10} />
             </div>
           ) : !summary ? (
             <div className="overview-message">暂无统计数据</div>
           ) : summary.departments.length ? (
-            <Suspense fallback={<div className="overview-chart-skeleton"><Skeleton width="100%" height={268} radius={14} /></div>}>
+            <Suspense fallback={<div className="overview-chart-skeleton"><Skeleton width="100%" height={268} radius={10} /></div>}>
               <Chart
                 data={summary.departments}
                 onSelectDepartment={departments.length > 0 ? handleDepartmentBarClick : undefined}
@@ -452,9 +493,10 @@ export default function Overview({
         <AuditOverview
           counts={{ ...auditCounts, pending: auditCounts.pending ?? summary?.pending_audit_count ?? auditCounts.pending }}
           data={summary}
-          loading={loading}
+          allProjects={allProjects}
           retry={retryOverview}
           onAuditSelect={onAuditSelect}
+          onLevelSelect={onLevelSelect}
         />
       </div>
 
@@ -474,7 +516,7 @@ export default function Overview({
         {recent.length ? (
           <div className="overview-projects">
             <div className="overview-projects-header" aria-hidden="true">
-              <span>项目</span><span>所属部门</span><span>经费（万元）</span><span>审计状态</span><span />
+              <span>项目</span><span>所属部门</span><span>经费（万元）</span><span>结题 / 审计</span><span />
             </div>
             {recent.map((project) => (
               <button
@@ -490,7 +532,12 @@ export default function Overview({
                 </span>
                 <span className="overview-project-department">{project.department_name}</span>
                 <span className="overview-project-budget">{money(project.budget)}<small> 万元</small></span>
-                <Status status={project.closure?.audit_status || "pending"} />
+                <span className="overview-project-badges">
+                  <span className={`closure-badge ${isClosedProject(project) ? "closure-badge-closed" : "closure-badge-open"}`}>
+                    {isClosedProject(project) ? "已结题" : "进行中"}
+                  </span>
+                  <Status status={project.closure?.audit_status || "pending"} />
+                </span>
                 <ChevronRight className="overview-row-chevron" size={16} strokeWidth={1.8} aria-hidden="true" />
               </button>
             ))}
