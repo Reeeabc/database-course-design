@@ -1401,6 +1401,24 @@ function Workspace({
   function changeScreen(next: Screen) {
     setScreen(next);
   }
+  function openAllProjects() {
+    changeScreen("projects");
+    setQuery("");
+    setSearch("");
+    setDepartment("");
+    setLevel("");
+    setAudit("");
+    setPage(1);
+  }
+  function openDepartment(departmentId: string) {
+    changeScreen("projects");
+    setQuery("");
+    setSearch("");
+    setDepartment(departmentId);
+    setLevel("");
+    setAudit("");
+    setPage(1);
+  }
   function openAudit(status: AuditStatus) {
     changeScreen("projects");
     setQuery("");
@@ -1508,11 +1526,14 @@ function Workspace({
           {screen === "overview" && (
             <Overview
               data={dashboard}
+              departments={departments}
               loading={dashboardLoading}
               error={dashboardError}
-              openProjects={() => changeScreen("projects")}
+              openProjects={openAllProjects}
               openProject={openProject}
               onAuditSelect={openAudit}
+              onDepartmentSelect={openDepartment}
+              onNewProject={admin ? () => setForm("new") : undefined}
               revision={version}
             />
           )}
