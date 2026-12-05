@@ -14,6 +14,7 @@ import {
 } from "@tanstack/react-table";
 import * as Dialog from "./components/ui/dialog";
 import { Badge, Button, Card, Empty, ErrorNotice, Field, Input, Select, Status } from "./components/ui/primitives";
+import { ToastViewport, useToasts, type ToastTone } from "./components/ui/Toast";
 import Overview from "./Overview";
 import ProjectSearch from "./ProjectSearch";
 import { DepartmentOverview, SidebarProgress } from "./WorkspaceInsights";
@@ -230,10 +231,15 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
     <main className="login-page">
       <section className="login-form-panel" aria-labelledby="login-title">
         <div className="login-card">
-          <div className="brand-mark" aria-hidden="true">
-            <FlaskConical size={21} strokeWidth={1.75} />
+          <div className="login-brand-row">
+            <div className="login-brand-halo" aria-hidden="true">
+              <div className="brand-mark">
+                <FlaskConical size={22} strokeWidth={1.85} />
+              </div>
+            </div>
+            <h1 id="login-title">科研项目管理系统</h1>
+            <p className="login-subtitle">项目台账 · 结题管理 · 经费审计</p>
           </div>
-          <h1 id="login-title">科研项目管理系统</h1>
           <form className="login-form" onSubmit={submit}>
             <Field label="用户名">
               <Input
@@ -257,23 +263,15 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
             </Field>
             {error && <ErrorNotice>{error}</ErrorNotice>}
             <Button disabled={busy} className="login-submit">
-              {busy ? "正在登录…" : "登录系统"}
+              {busy ? "正在登录…" : "登录工作台"}
             </Button>
           </form>
           <div className="login-form-foot">
             <CircleHelp size={14} strokeWidth={1.75} aria-hidden="true" />
-            如需账号，请联系管理员
+            如需账号或权限调整，请联系系统管理员
           </div>
         </div>
       </section>
-      <aside className="login-brand-panel" aria-hidden="true">
-        <div className="login-brand-content">
-          <div className="login-signature">
-            <div className="brand-mark"><FlaskConical size={34} strokeWidth={1.75} /></div>
-          </div>
-          <p>项目台账 · 结题管理 · 经费审计</p>
-        </div>
-      </aside>
     </main>
   );
 }
@@ -957,6 +955,7 @@ function Directory({
   dashboard,
   admin,
   reload,
+  notify,
 }: {
   kind: "departments" | "researchers";
   departments: Department[];
@@ -964,6 +963,7 @@ function Directory({
   dashboard: Dashboard | null;
   admin: boolean;
   reload: () => void;
+  notify: (message: string, tone?: ToastTone) => void;
 }) {
   const isDepartment = kind === "departments";
   const [queries, setQueries] = useState({ departments: "", researchers: "" });
@@ -1049,11 +1049,16 @@ function Directory({
           title: form.title,
         };
     try {
+      const isNew = editing === "new";
       await api(
-        `/${kind}${editing === "new" ? "" : `/${editing?.id}`}`,
-        send(editing === "new" ? "POST" : "PATCH", body),
+        `/${kind}${isNew ? "" : `/${editing?.id}`}`,
+        send(isNew ? "POST" : "PATCH", body),
       );
       setEditing(null);
+      notify(
+        `${isNew ? "已新增" : "已更新"}${isDepartment ? "部门" : "科研人员"}「${form.name.trim()}」`,
+        "success",
+      );
       reload();
     } catch (e) {
       setError(messageOf(e));
@@ -1297,7 +1302,15 @@ function Directory({
   );
 }
 
-function Workspace({ user, logout }: { user: User; logout: () => void }) {
+function Workspace({
+  user,
+  logout,
+  notify,
+}: {
+  user: User;
+  logout: () => void;
+  notify: (message: string, tone?: ToastTone) => void;
+}) {
   const [screen, setScreen] = useState<Screen>("overview"),
     [menuOpen, setMenuOpen] = useState(false);
   const [departments, setDepartments] = useState<Department[]>([]),
@@ -1407,8 +1420,16 @@ function Workspace({ user, logout }: { user: User; logout: () => void }) {
     setPage(1);
   }
   function saved(project: Project) {
+    const mode = form;
     setForm(null);
-    if (selected || form === "new") setSelected(project);
+    if (selected || mode === "new") setSelected(project);
+    if (mode === "new") {
+      notify(`已创建项目「${project.name}」`, "success");
+    } else if (mode === "closure") {
+      notify("结题与审计信息已保存", "success");
+    } else {
+      notify(`已更新项目「${project.name}」`, "success");
+    }
     refresh();
   }
   const totalPages = Math.max(
@@ -1699,6 +1720,7 @@ function Workspace({ user, logout }: { user: User; logout: () => void }) {
               dashboard={dashboard}
               admin={admin}
               reload={refresh}
+              notify={notify}
             />
           )}
         </div>
@@ -1736,6 +1758,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
+  const { toasts, push: notify, dismiss } = useToasts();
   useEffect(() => {
     let current = true;
     api<User>("/auth/me")
@@ -1757,6 +1780,7 @@ export default function App() {
     try {
       await api("/auth/logout", send("POST"));
       setUser(null);
+      notify("已安全退出登录", "info");
     } catch (e) {
       setError(messageOf(e));
     }
@@ -1780,15 +1804,17 @@ export default function App() {
         </div>
       )}
       {user ? (
-        <Workspace user={user} logout={logout} />
+        <Workspace user={user} logout={logout} notify={notify} />
       ) : (
         <Login
           onLogin={(value) => {
             setError("");
             setUser(value);
+            notify(`欢迎回来，${value.username}`, "success");
           }}
         />
       )}
+      <ToastViewport toasts={toasts} onDismiss={dismiss} />
     </>
   );
 }

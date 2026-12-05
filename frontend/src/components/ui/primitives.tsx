@@ -4,12 +4,19 @@ import { auditLabel, type AuditStatus } from "../../api";
 
 export function Button({
   variant = "primary",
+  size = "default",
   className = "",
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "ghost";
+  size?: "default" | "sm";
 }) {
-  return <button className={`button button-${variant} ${className}`} {...props} />;
+  return (
+    <button
+      className={`button button-${variant} ${size === "sm" ? "button-sm" : ""} ${className}`}
+      {...props}
+    />
+  );
 }
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
@@ -20,7 +27,7 @@ export function Select({ children, ...props }: SelectHTMLAttributes<HTMLSelectEl
   return (
     <span className="select-wrap">
       <select {...props}>{children}</select>
-      <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
+      <ChevronDown size={14} strokeWidth={1.85} aria-hidden="true" />
     </span>
   );
 }
@@ -65,10 +72,53 @@ export function Empty({ title, description }: { title: string; description: stri
   return (
     <div className="empty">
       <div className="empty-icon" aria-hidden="true">
-        <ClipboardList size={19} strokeWidth={1.75} />
+        <ClipboardList size={20} strokeWidth={1.75} />
       </div>
       <strong>{title}</strong>
       <p>{description}</p>
+    </div>
+  );
+}
+
+export function Skeleton({
+  width,
+  height = 14,
+  radius = 8,
+  className = "",
+}: {
+  width?: number | string;
+  height?: number | string;
+  radius?: number | string;
+  className?: string;
+}) {
+  return (
+    <span
+      className={`skeleton ${className}`}
+      aria-hidden="true"
+      style={{
+        width: typeof width === "number" ? `${width}px` : width,
+        height: typeof height === "number" ? `${height}px` : height,
+        borderRadius: typeof radius === "number" ? `${radius}px` : radius,
+      }}
+    />
+  );
+}
+
+export function TableSkeleton({ rows = 5 }: { rows?: number }) {
+  return (
+    <div className="skeleton-list" role="status" aria-label="正在加载数据">
+      {Array.from({ length: rows }, (_, index) => (
+        <div className="skeleton-row" key={index}>
+          <div className="skeleton-row-main">
+            <Skeleton width={index % 2 === 0 ? "58%" : "46%"} height={15} />
+            <Skeleton width={112} height={11} />
+          </div>
+          <Skeleton width={88} height={14} className="skeleton-hide-sm" />
+          <Skeleton width={68} height={22} radius={999} className="skeleton-hide-sm" />
+          <Skeleton width={76} height={14} />
+          <Skeleton width={64} height={24} radius={999} />
+        </div>
+      ))}
     </div>
   );
 }
