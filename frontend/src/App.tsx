@@ -1357,11 +1357,18 @@ function Workspace({
     [version, setVersion] = useState(0);
   const [selected, setSelected] = useState<Project | null>(null),
     [form, setForm] = useState<"new" | "edit" | "closure" | null>(null),
-    [highlightedNo, setHighlightedNo] = useState<string | null>(null);
+    [highlightedNo, setHighlightedNo] = useState<string | null>(null),
+    [scrolled, setScrolled] = useState(false);
   const admin = user.role === "admin";
   const refresh = useCallback(() => setVersion((value) => value + 1), []);
   const openProject = useCallback((project: Project) => {
     setSelected(project);
+  }, []);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
   useEffect(() => {
     const trimmed = query.trim();
@@ -1494,30 +1501,24 @@ function Workspace({
     1,
     Math.ceil(projects.total / projects.page_size),
   );
-  const pendingCount = dashboard?.pending_audit_count ?? 0;
   const navOptions: SegmentedOption<Screen>[] = useMemo(
     () => [
       { value: "overview", label: "科研总览", icon: <LayoutDashboard size={15} strokeWidth={1.85} aria-hidden="true" /> },
-      {
-        value: "projects",
-        label: "项目台账",
-        icon: <ClipboardList size={15} strokeWidth={1.85} aria-hidden="true" />,
-        badge: pendingCount > 0 ? pendingCount : undefined,
-      },
+      { value: "projects", label: "项目台账", icon: <ClipboardList size={15} strokeWidth={1.85} aria-hidden="true" /> },
       { value: "departments", label: "部门管理", icon: <Building2 size={15} strokeWidth={1.85} aria-hidden="true" /> },
       { value: "researchers", label: "科研人员", icon: <Users size={15} strokeWidth={1.85} aria-hidden="true" /> },
     ],
-    [pendingCount],
+    [],
   );
-  const mobileNavItems: { value: Screen; label: string; icon: typeof LayoutDashboard; dot?: boolean }[] = [
+  const mobileNavItems: { value: Screen; label: string; icon: typeof LayoutDashboard }[] = [
     { value: "overview", label: "总览", icon: LayoutDashboard },
-    { value: "projects", label: "台账", icon: ClipboardList, dot: pendingCount > 0 },
+    { value: "projects", label: "台账", icon: ClipboardList },
     { value: "departments", label: "部门", icon: Building2 },
     { value: "researchers", label: "人员", icon: Users },
   ];
   return (
     <div className="app-shell">
-      <div className="floating-nav-wrap">
+      <div className={`floating-nav-wrap ${scrolled ? "topbar-scrolled" : ""}`}>
         <header className="floating-nav">
           <button
             type="button"
@@ -1843,7 +1844,6 @@ function Workspace({
             >
               <Icon size={19} strokeWidth={active ? 2.1 : 1.75} aria-hidden="true" />
               <span>{item.label}</span>
-              {item.dot && <span className="mobile-dock-dot" aria-label="存在待审项目" />}
             </button>
           );
         })}
