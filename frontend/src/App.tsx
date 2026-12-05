@@ -13,7 +13,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import * as Dialog from "./components/ui/dialog";
-import { Badge, Button, Card, Empty, ErrorNotice, Field, Input, Select, Status } from "./components/ui/primitives";
+import { Badge, Button, Card, Empty, ErrorNotice, Field, Input, Select, Status, TableSkeleton } from "./components/ui/primitives";
 import { SegmentedControl, type SegmentedOption } from "./components/ui/SegmentedControl";
 import { ToastViewport, useToasts, type ToastTone } from "./components/ui/Toast";
 import Overview from "./Overview";
@@ -39,6 +39,7 @@ import {
 import {
   api,
   ApiError,
+  auditLabel,
   money,
   send,
   type AuditStatus,
@@ -273,9 +274,11 @@ const col = createColumnHelper<Project>();
 function ProjectTable({
   projects,
   open,
+  highlightedNo,
 }: {
   projects: Project[];
   open: (project: Project) => void;
+  highlightedNo?: string | null;
 }) {
   const columns = useMemo(
     () => [
@@ -364,7 +367,11 @@ function ProjectTable({
           </thead>
           <tbody>
             {table.getRowModel().rows.map((row) => (
-              <tr key={row.id} onClick={() => open(row.original)}>
+              <tr
+                key={row.id}
+                className={row.original.project_no === highlightedNo ? "row-highlight" : undefined}
+                onClick={() => open(row.original)}
+              >
                 {row.getVisibleCells().map((cell) => (
                   <td key={cell.id} className={cell.column.id === "budget" ? "table-budget" : undefined}>
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -379,7 +386,7 @@ function ProjectTable({
         {projects.map((project) => (
           <button
             type="button"
-            className="project-mobile-card"
+            className={`project-mobile-card ${project.project_no === highlightedNo ? "row-highlight" : ""}`}
             key={project.project_no}
             onClick={() => open(project)}
             aria-label={`查看${project.name}`}
@@ -934,12 +941,23 @@ function Detail({
   );
 }
 
-const researcherTitles = ["全部", "教授", "副教授", "讲师"];
+const researcherTitles = ["全部", "教授", "副教授", "讲师"] as const;
+const researcherTitleOptions: SegmentedOption<(typeof researcherTitles)[number]>[] = researcherTitles.map(
+  (title) => ({ value: title, label: title }),
+);
 const researcherTitleStyles = new Map([
   ["教授", "professor"],
   ["副教授", "associate"],
   ["讲师", "lecturer"],
 ]);
+
+type AuditFilter = "" | AuditStatus;
+const auditFilterOptions: SegmentedOption<AuditFilter>[] = [
+  { value: "", label: "全部" },
+  { value: "pending", label: "待审计", dotColor: "#F59E0B" },
+  { value: "pass", label: "已通过", dotColor: "#10B981" },
+  { value: "fail", label: "未通过", dotColor: "#F43F5E" },
+];
 
 function Directory({
   kind,
@@ -949,6 +967,7 @@ function Directory({
   admin,
   reload,
   notify,
+  onViewDepartmentProjects,
 }: {
   kind: "departments" | "researchers";
   departments: Department[];
@@ -957,11 +976,12 @@ function Directory({
   admin: boolean;
   reload: () => void;
   notify: (message: string, tone?: ToastTone) => void;
+  onViewDepartmentProjects?: (departmentId: string) => void;
 }) {
   const isDepartment = kind === "departments";
   const [queries, setQueries] = useState({ departments: "", researchers: "" });
   const [researcherDepartment, setResearcherDepartment] = useState("");
-  const [researcherTitle, setResearcherTitle] = useState("全部");
+  const [researcherTitle, setResearcherTitle] = useState<(typeof researcherTitles)[number]>("全部");
   const query = queries[kind].trim().toLowerCase();
   const departmentNames = new Map(departments.map((item) => [item.id, item.name]));
   const matches = (...fields: (string | null | undefined)[]) =>
@@ -1074,7 +1094,12 @@ function Directory({
         )}
       </div>
       {isDepartment && (
-        <DepartmentOverview departments={departments} dashboard={dashboard} edit={admin ? start : undefined} />
+        <DepartmentOverview
+          departments={departments}
+          dashboard={dashboard}
+          edit={admin ? start : undefined}
+          onViewProjects={onViewDepartmentProjects}
+        />
       )}
       <Card className="directory-surface">
         <div className="directory-head table-card-head">
@@ -1084,9 +1109,9 @@ function Directory({
           </h2>
           <div className="directory-filters">
             <div className="search-box directory-search">
-              <Search size={17} strokeWidth={1.75} aria-hidden="true" />
+              <Search size={16} strokeWidth={1.85} aria-hidden="true" />
               <Input
-                type="search"
+                type="text"
                 aria-label={isDepartment ? "搜索部门" : "搜索人员"}
                 placeholder={isDepartment ? "搜索部门名称或编号" : "搜索姓名或工号"}
                 value={queries[kind]}
@@ -1095,6 +1120,16 @@ function Directory({
                   setQueries((previous) => ({ ...previous, [kind]: value }));
                 }}
               />
+              {queries[kind] && (
+                <button
+                  type="button"
+                  className="search-clear"
+                  aria-label="清空搜索"
+                  onClick={() => setQueries((previous) => ({ ...previous, [kind]: "" }))}
+                >
+                  <X size={14} strokeWidth={2} />
+                </button>
+              )}
             </div>
             {!isDepartment && (
               <Select
@@ -1109,18 +1144,16 @@ function Directory({
           </div>
         </div>
         {!isDepartment && (
-          <div className="researcher-title-filters" role="group" aria-label="按职称筛选人员">
-            <span>职称</span>
-            {researcherTitles.map((title) => (
-              <button
-                key={title}
-                type="button"
-                aria-pressed={researcherTitle === title}
-                onClick={() => setResearcherTitle(title)}
-              >
-                {title}
-              </button>
-            ))}
+          <div className="researcher-title-filters">
+            <span className="researcher-title-label">职称</span>
+            <SegmentedControl
+              size="sm"
+              mode="filter"
+              ariaLabel="按职称筛选人员"
+              options={researcherTitleOptions}
+              value={researcherTitle}
+              onChange={setResearcherTitle}
+            />
           </div>
         )}
         {visibleCount > 0 ? (
@@ -1318,17 +1351,32 @@ function Workspace({
     [search, setSearch] = useState(""),
     [department, setDepartment] = useState(""),
     [level, setLevel] = useState(""),
-    [audit, setAudit] = useState(""),
+    [audit, setAudit] = useState<AuditFilter>(""),
     [sort, setSort] = useState("created_desc"),
     [page, setPage] = useState(1),
     [version, setVersion] = useState(0);
   const [selected, setSelected] = useState<Project | null>(null),
-    [form, setForm] = useState<"new" | "edit" | "closure" | null>(null);
+    [form, setForm] = useState<"new" | "edit" | "closure" | null>(null),
+    [highlightedNo, setHighlightedNo] = useState<string | null>(null);
   const admin = user.role === "admin";
   const refresh = useCallback(() => setVersion((value) => value + 1), []);
   const openProject = useCallback((project: Project) => {
     setSelected(project);
   }, []);
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed === search) return;
+    const timer = window.setTimeout(() => {
+      setSearch(trimmed);
+      setPage(1);
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [query, search]);
+  useEffect(() => {
+    if (!highlightedNo) return;
+    const timer = window.setTimeout(() => setHighlightedNo(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [highlightedNo]);
   useEffect(() => {
     let current = true;
     Promise.all([
@@ -1431,6 +1479,7 @@ function Workspace({
   function saved(project: Project) {
     const mode = form;
     setForm(null);
+    setHighlightedNo(project.project_no);
     if (selected || mode === "new") setSelected(project);
     if (mode === "new") {
       notify(`已创建项目「${project.name}」`, "success");
@@ -1540,95 +1589,168 @@ function Workspace({
           {screen === "projects" && (
             <>
               <div className="page-heading">
-                <div>
+                <div className="page-heading-title">
                   <h1>项目台账</h1>
+                  <span className="record-count">{projects.total} 项</span>
                 </div>
                 {admin && (
                   <Button onClick={() => setForm("new")}>
-                    <Plus size={17} strokeWidth={1.75} /> 新建项目
+                    <Plus size={17} strokeWidth={1.9} /> 新建项目
                   </Button>
                 )}
               </div>
               <Card className="ledger">
-                <div className="ledger-head table-card-head">
-                  <h2>全部项目 <span className="record-count">{projects.total}</span></h2>
-                  <div className="filters">
+                <div className="ledger-toolbar">
+                  <div className="ledger-toolbar-top">
+                    <div className="ledger-status-tabs">
+                      <SegmentedControl
+                        size="sm"
+                        mode="filter"
+                        ariaLabel="按审计状态筛选项目"
+                        options={auditFilterOptions}
+                        value={audit}
+                        onChange={(value) => {
+                          setAudit(value);
+                          setPage(1);
+                        }}
+                      />
+                    </div>
                     <form
-                      className="search-box"
+                      className="search-box ledger-search"
                       onSubmit={(e) => {
                         e.preventDefault();
                         setSearch(query.trim());
                         setPage(1);
                       }}
                     >
-                      <Search size={17} strokeWidth={1.75} />
+                      <Search size={16} strokeWidth={1.85} aria-hidden="true" />
                       <Input
-                        aria-label="搜索项目名称"
-                        placeholder="搜索项目名称"
+                        aria-label="搜索项目名称或编号"
+                        placeholder="搜索项目名称或编号"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                       />
-                      <button type="submit">搜索</button>
+                      {query && (
+                        <button
+                          type="button"
+                          className="search-clear"
+                          aria-label="清空搜索"
+                          onClick={() => {
+                            setQuery("");
+                            setSearch("");
+                            setPage(1);
+                          }}
+                        >
+                          <X size={14} strokeWidth={2} />
+                        </button>
+                      )}
                     </form>
-                    <Select
-                      aria-label="筛选所属部门"
-                      value={department}
-                      onChange={(e) => {
-                        setDepartment(e.target.value);
-                        setPage(1);
-                      }}
-                    >
-                      <option value="">全部部门</option>
-                      {departments.map((x) => (
-                        <option value={x.id} key={x.id}>
-                          {x.name}
-                        </option>
-                      ))}
-                    </Select>
-                    <Select
-                      aria-label="筛选项目级别"
-                      value={level}
-                      onChange={(e) => {
-                        setLevel(e.target.value);
-                        setPage(1);
-                      }}
-                    >
-                      <option value="">全部级别</option>
-                      {levels.map((x) => (
-                        <option key={x}>{x}</option>
-                      ))}
-                    </Select>
-                    <Select
-                      aria-label="筛选审计状态"
-                      value={audit}
-                      onChange={(e) => {
-                        setAudit(e.target.value);
-                        setPage(1);
-                      }}
-                    >
-                      <option value="">全部审计状态</option>
-                      <option value="pending">待审计</option>
-                      <option value="pass">已通过</option>
-                      <option value="fail">未通过</option>
-                    </Select>
-                    <div className="sort-control">
-                      <ArrowDownUp size={15} aria-hidden="true" strokeWidth={1.75} />
+                  </div>
+                  <div className="ledger-toolbar-bottom">
+                    <div className="filters">
                       <Select
-                        aria-label="项目排序"
-                        value={sort}
+                        aria-label="筛选所属部门"
+                        value={department}
                         onChange={(e) => {
-                          setSort(e.target.value);
+                          setDepartment(e.target.value);
                           setPage(1);
                         }}
                       >
-                        <option value="created_desc">最近创建</option>
-                        <option value="project_no_desc">项目编号</option>
-                        <option value="name_asc">项目名称</option>
-                        <option value="budget_desc">经费从高到低</option>
+                        <option value="">全部部门</option>
+                        {departments.map((x) => (
+                          <option value={x.id} key={x.id}>
+                            {x.name}
+                          </option>
+                        ))}
                       </Select>
+                      <Select
+                        aria-label="筛选项目级别"
+                        value={level}
+                        onChange={(e) => {
+                          setLevel(e.target.value);
+                          setPage(1);
+                        }}
+                      >
+                        <option value="">全部级别</option>
+                        {levels.map((x) => (
+                          <option key={x}>{x}</option>
+                        ))}
+                      </Select>
+                      <div className="sort-control">
+                        <ArrowDownUp size={14} aria-hidden="true" strokeWidth={1.85} />
+                        <Select
+                          aria-label="项目排序"
+                          value={sort}
+                          onChange={(e) => {
+                            setSort(e.target.value);
+                            setPage(1);
+                          }}
+                        >
+                          <option value="created_desc">最近创建</option>
+                          <option value="project_no_desc">项目编号</option>
+                          <option value="name_asc">项目名称</option>
+                          <option value="budget_desc">经费从高到低</option>
+                        </Select>
+                      </div>
                     </div>
-                    {(search || department || level || audit) && (
+                  </div>
+                  {(search || department || level || audit) && (
+                    <div className="active-filters" aria-label="已选筛选条件">
+                      {search && (
+                        <button
+                          type="button"
+                          className="filter-chip"
+                          onClick={() => {
+                            setQuery("");
+                            setSearch("");
+                            setPage(1);
+                          }}
+                        >
+                          <span>关键词：{search}</span>
+                          <X size={12} strokeWidth={2.2} aria-hidden="true" />
+                        </button>
+                      )}
+                      {department && (
+                        <button
+                          type="button"
+                          className="filter-chip"
+                          onClick={() => {
+                            setDepartment("");
+                            setPage(1);
+                          }}
+                        >
+                          <span>部门：{departments.find((x) => String(x.id) === department)?.name || department}</span>
+                          <X size={12} strokeWidth={2.2} aria-hidden="true" />
+                        </button>
+                      )}
+                      {level && (
+                        <button
+                          type="button"
+                          className="filter-chip"
+                          onClick={() => {
+                            setLevel("");
+                            setPage(1);
+                          }}
+                        >
+                          <span>级别：{level}</span>
+                          <X size={12} strokeWidth={2.2} aria-hidden="true" />
+                        </button>
+                      )}
+                      {audit && (
+                        <button
+                          type="button"
+                          className="filter-chip"
+                          onClick={() => {
+                            setAudit("");
+                            setPage(1);
+                          }}
+                        >
+                          <span>审计：{auditLabel[audit]}</span>
+                          <X size={12} strokeWidth={2.2} aria-hidden="true" />
+                        </button>
+                      )}
                       <button
+                        type="button"
                         className="reset-button"
                         onClick={() => {
                           setQuery("");
@@ -1639,10 +1761,10 @@ function Workspace({
                           setPage(1);
                         }}
                       >
-                        重置筛选
+                        重置全部
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
                 {projectError && (
                   <div className="ledger-error">
@@ -1650,15 +1772,19 @@ function Workspace({
                   </div>
                 )}
                 {projectLoading ? (
-                  <div className="table-loading">正在加载项目…</div>
+                  <TableSkeleton rows={6} />
                 ) : projects.items.length ? (
-                  <ProjectTable projects={projects.items} open={openProject} />
+                  <ProjectTable
+                    projects={projects.items}
+                    open={openProject}
+                    highlightedNo={highlightedNo}
+                  />
                 ) : (
                   <Empty
                     title="没有找到项目"
                     description={
                       search || department || level || audit
-                        ? "试试调整筛选条件。"
+                        ? "试试调整或清空筛选条件。"
                         : "录入项目后，项目台账将显示在这里。"
                     }
                   />
@@ -1697,6 +1823,7 @@ function Workspace({
               admin={admin}
               reload={refresh}
               notify={notify}
+              onViewDepartmentProjects={openDepartment}
             />
           )}
           </div>
