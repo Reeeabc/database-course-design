@@ -13,6 +13,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import * as Dialog from "./components/ui/dialog";
+import { DatePicker } from "./components/ui/DatePicker";
 import { Badge, Button, Card, Empty, ErrorNotice, Field, Input, Select, Status, TableSkeleton } from "./components/ui/primitives";
 import { SegmentedControl, type SegmentedOption } from "./components/ui/SegmentedControl";
 import { ToastViewport, useToasts, type ToastTone } from "./components/ui/Toast";
@@ -144,6 +145,16 @@ function DialogFrame({
         <Dialog.Overlay className={drawer ? "drawer-overlay" : "overlay"} />
         <Dialog.Content
           className={drawer ? "drawer" : `modal ${wide ? "modal-wide" : ""}`}
+          onPointerDownOutside={(event) => {
+            if ((event.target as HTMLElement | null)?.closest("[data-datepicker-popover]")) {
+              event.preventDefault();
+            }
+          }}
+          onInteractOutside={(event) => {
+            if ((event.target as HTMLElement | null)?.closest("[data-datepicker-popover]")) {
+              event.preventDefault();
+            }
+          }}
           onCloseAutoFocus={() => {
             if (!open) onClose();
           }}
@@ -562,18 +573,20 @@ function ProjectForm({
               />
             </Field>
             <Field label="项目开始日期 *">
-              <Input
-                type="date"
+              <DatePicker
                 required
+                ariaLabel="项目开始日期"
+                placeholder="选择开始日期"
                 value={draft.start_date}
-                onChange={(e) => update("start_date", e.target.value)}
+                onChange={(val) => update("start_date", val)}
               />
             </Field>
             <Field label="计划结束日期">
-              <Input
-                type="date"
+              <DatePicker
+                ariaLabel="计划结束日期"
+                placeholder="选择计划结束日期"
                 value={draft.end_date}
-                onChange={(e) => update("end_date", e.target.value)}
+                onChange={(val) => update("end_date", val)}
               />
             </Field>
           </div>
@@ -676,10 +689,11 @@ function ClosureForm({
         <div className="form-body">
           <div className="form-grid">
             <Field label="实际结束日期">
-              <Input
-                type="date"
+              <DatePicker
+                ariaLabel="实际结束日期"
+                placeholder="选择实际结束日期"
                 value={draft.actual_end_date}
-                onChange={(e) => update("actual_end_date", e.target.value)}
+                onChange={(val) => update("actual_end_date", val)}
               />
             </Field>
             <Field label="经费审计">
@@ -1541,7 +1555,21 @@ function Workspace({
             />
           </nav>
           <div className="floating-nav-actions">
-            <ProjectSearch onSelect={openProject} />
+            <ProjectSearch
+              departments={departments}
+              researchers={researchers}
+              onSelectProject={openProject}
+              onSelectDepartment={openDepartment}
+              onSelectResearcher={(researcher) => {
+                changeScreen("projects");
+                setQuery(researcher.name);
+                setSearch(researcher.name);
+                setDepartment("");
+                setLevel("");
+                setAudit("");
+                setPage(1);
+              }}
+            />
             <div className="nav-user">
               <div
                 className={`topbar-avatar ${admin ? "" : "topbar-avatar-viewer"}`}
@@ -1673,8 +1701,8 @@ function Workspace({
                       >
                         <Search size={16} strokeWidth={1.85} aria-hidden="true" />
                         <Input
-                          aria-label="搜索项目名称或编号"
-                          placeholder="搜索项目名称或编号"
+                          aria-label="筛选当前台账（名称或编号）"
+                          placeholder="筛选当前台账（名称或编号）"
                           value={query}
                           onChange={(e) => setQuery(e.target.value)}
                         />

@@ -1359,7 +1359,8 @@ a:hover { text-decoration: underline; }
 .project-search-input input::placeholder { color: var(--muted); }
 .project-search-input button { flex: none; }
 .project-search-results { min-height: 0; overflow-y: auto; padding: 9px; overscroll-behavior: contain; }
-.project-search-group { padding: 2px 9px 7px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.project-search-group { padding: 8px 9px 5px; color: var(--muted); font-size: 11.5px; font-weight: 650; letter-spacing: 0.02em; }
+.project-search-group:first-child { padding-top: 2px; }
 .project-search-result {
   display: flex;
   width: 100%;
@@ -1368,9 +1369,9 @@ a:hover { text-decoration: underline; }
   gap: 10px;
   padding: 8px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   text-align: left;
-  transition: background-color 200ms ease-out, border-color 200ms ease-out;
+  transition: background-color 160ms ease-out, border-color 160ms ease-out;
 }
 .project-search-result[aria-selected="true"] { border-color: var(--brand-border); background: var(--brand-soft); }
 .project-search-result-icon {
@@ -1380,9 +1381,22 @@ a:hover { text-decoration: underline; }
   flex: none;
   place-items: center;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: #fff;
   color: var(--brand-hover);
+}
+.project-search-icon-dept { color: #0f766e; background: #f0fdfa; border-color: rgba(20, 184, 166, 0.24); }
+.project-search-icon-person { color: #6d28d9; background: #f5f3ff; border-color: rgba(139, 92, 246, 0.24); }
+.command-action-tag {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--subtle);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
 }
 .project-search-result-main { flex: 1; min-width: 0; }
 .project-search-result-main strong { display: block; overflow: hidden; color: var(--text); font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
@@ -1569,6 +1583,133 @@ a:hover { text-decoration: underline; }
 .timeline-transition { display: flex; align-items: center; gap: 5px; }
 .timeline-arrow { font-size: 13px; color: var(--muted); }
 .timeline-item time { margin-left: auto; color: var(--muted); font-size: 12px; }
+
+/* Custom unified DatePicker */
+.datepicker-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.datepicker-field input {
+  padding-right: 60px;
+  font-variant-numeric: tabular-nums;
+}
+.datepicker-controls {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.datepicker-icon-btn {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  transition: background-color 150ms, color 150ms;
+}
+.datepicker-icon-btn:hover,
+.datepicker-icon-active {
+  background: var(--brand-soft);
+  color: var(--brand-hover);
+}
+.datepicker-popover {
+  position: fixed;
+  z-index: 115;
+  width: 280px;
+  padding: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 18px 42px -12px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.04);
+  animation: modal-in 180ms var(--ease-spring) both;
+}
+.datepicker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.datepicker-head strong {
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.datepicker-nav { display: inline-flex; align-items: center; gap: 2px; }
+.datepicker-nav button {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  transition: background-color 140ms, color 140ms;
+}
+.datepicker-nav button:hover { background: var(--subtle); color: var(--text); }
+.datepicker-weekdays,
+.datepicker-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  text-align: center;
+}
+.datepicker-weekdays {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.datepicker-weekdays span { padding-block: 4px; }
+.datepicker-day {
+  display: grid;
+  height: 32px;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 140ms, color 140ms;
+}
+.datepicker-day:hover { background: var(--brand-soft); color: var(--brand-hover); }
+.datepicker-day-outside { color: var(--placeholder); opacity: 0.65; }
+.datepicker-day-today {
+  box-shadow: inset 0 0 0 1px var(--brand);
+  color: var(--brand-hover);
+  font-weight: 650;
+}
+.datepicker-day-selected,
+.datepicker-day-selected:hover {
+  background: var(--brand);
+  color: #fff;
+  font-weight: 650;
+  box-shadow: none;
+}
+.datepicker-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+}
+.datepicker-foot-btn {
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  color: var(--brand-hover);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 140ms;
+}
+.datepicker-foot-btn:hover { background: var(--brand-soft); }
+.datepicker-foot-muted { color: var(--muted); font-weight: 500; }
+.datepicker-foot-muted:hover { background: var(--subtle); color: var(--text); }
 
 @media (max-width: 639px) {
   .modal-head, .form-body, .modal-actions { padding-inline: 16px; }
