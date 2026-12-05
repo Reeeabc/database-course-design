@@ -955,7 +955,7 @@ a:hover { text-decoration: underline; }
 .filters :is(select, input), .directory-filters :is(select, input) { font-size: 13px; }
 .directory-filters { flex: 1 1 310px; justify-content: flex-end; }
 .directory-filters > .select-wrap { flex: 0 1 164px; }
-.sort-control { position: relative; width: 142px; flex: none; }
+.sort-control { position: relative; width: 160px; flex: none; }
 .sort-control > svg {
   position: absolute;
   z-index: 1;

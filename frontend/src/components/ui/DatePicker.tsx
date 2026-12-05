@@ -101,12 +101,12 @@ export function DatePicker({
       if (!anchor) return;
       const rect = anchor.getBoundingClientRect();
       const popWidth = 280;
-      const popHeight = 318;
+      const popHeight = popoverRef.current?.offsetHeight || 356;
       const spaceBelow = window.innerHeight - rect.bottom;
       const top =
-        spaceBelow >= popHeight + 10 || spaceBelow >= rect.top
-          ? Math.min(rect.bottom + 6, window.innerHeight - popHeight - 8)
-          : Math.max(8, rect.top - popHeight - 6);
+        spaceBelow >= popHeight + 14 || spaceBelow >= rect.top
+          ? Math.min(rect.bottom + 6, window.innerHeight - popHeight - 12)
+          : Math.max(12, rect.top - popHeight - 6);
       const left = Math.max(8, Math.min(rect.left, window.innerWidth - popWidth - 8));
       setPos({ top, left });
     };
