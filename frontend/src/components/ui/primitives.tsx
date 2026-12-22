@@ -122,3 +122,6 @@ export function TableSkeleton({ rows = 5 }: { rows?: number }) {
     </div>
   );
 }
+
+export const detailValue = (value: string | number | null | undefined) =>
+  value === null || value === undefined || value === "" ? <span className="empty-value">—</span> : value;

@@ -14,6 +14,7 @@ export type Researcher = {
   title: string | null;
 };
 export type ResearcherWithStats = Researcher & { project_count: number; total_budget: string };
+export const projectLevels = ["国家级", "省部级", "市级", "校级"];
 export type AuditStatus = "pending" | "pass" | "fail";
 export type Closure = {
   actual_end_date: string | null;

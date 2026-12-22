@@ -380,7 +380,7 @@ function SearchPanel({
         {query && lookupError && (
           <div className="project-search-message" role="status">
             部门或人员加载失败：{lookupError}
-            <button type="button" className="overview-link" onClick={retryLookups}>重试</button>
+            <button type="button" className="button button-secondary button-sm" onClick={retryLookups}>重试</button>
           </div>
         )}
       </div>

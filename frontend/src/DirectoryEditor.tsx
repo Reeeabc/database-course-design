@@ -1,0 +1,155 @@
+import { useState, type FormEvent } from "react";
+import { api, messageOf, send, type Department, type Researcher } from "./api";
+import { Modal } from "./components/ui/DialogFrame";
+import * as Dialog from "./components/ui/dialog";
+import { Button, ErrorNotice, Field, Input, Select } from "./components/ui/primitives";
+import { type ToastTone } from "./components/ui/Toast";
+
+export default function DirectoryEditor({
+  kind, editing, departments, onClose, reload, notify,
+}: {
+  kind: "departments" | "researchers";
+  editing: Department | Researcher | "new";
+  departments: Department[];
+  onClose: () => void;
+  reload: () => void;
+  notify: (message: string, tone?: ToastTone) => void;
+}) {
+  const isDepartment = kind === "departments";
+  const [form, setForm] = useState(() => {
+    const department = editing !== "new" && "code" in editing ? editing : null;
+    const researcher = editing !== "new" && "employee_no" in editing ? editing : null;
+    return {
+      name: editing === "new" ? "" : editing.name,
+      code: department?.code ?? "",
+      office: department?.office ?? "",
+      description: department?.description ?? "",
+      employee_no: researcher?.employee_no ?? "",
+      department_id: researcher ? String(researcher.department_id) : "",
+      title: researcher?.title ?? "",
+    };
+  });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const body = isDepartment
+      ? {
+          name: form.name,
+          code: form.code,
+          office: form.office,
+          description: form.description,
+        }
+      : {
+          name: form.name,
+          employee_no: form.employee_no,
+          department_id: Number(form.department_id),
+          title: form.title,
+        };
+    try {
+      const isNew = editing === "new";
+      await api(
+        `/${kind}${isNew ? "" : `/${editing.id}`}`,
+        send(isNew ? "POST" : "PATCH", body),
+      );
+      onClose();
+      notify(
+        `${isNew ? "已新增" : "已更新"}${isDepartment ? "部门" : "科研人员"}「${form.name.trim()}」`,
+        "success",
+      );
+      reload();
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const update = (key: keyof typeof form, value: string) =>
+    setForm((previous) => ({ ...previous, [key]: value }));
+
+  return (
+    <Modal
+      title={`${editing === "new" ? "新增" : "编辑"}${isDepartment ? "部门" : "科研人员"}`}
+      onClose={onClose}
+    >
+      <form onSubmit={submit}>
+        <div className="form-body">
+          <div className="form-grid">
+            <Field label={`${isDepartment ? "部门名称" : "姓名"} *`}>
+              <Input
+                required
+                value={form.name}
+                onChange={(e) => update("name", e.target.value)}
+              />
+            </Field>
+            {isDepartment ? (
+              <>
+                <Field label="部门编号 *">
+                  <Input
+                    required
+                    value={form.code}
+                    onChange={(e) => update("code", e.target.value)}
+                  />
+                </Field>
+                <Field label="办公地点">
+                  <Input
+                    value={form.office}
+                    onChange={(e) => update("office", e.target.value)}
+                  />
+                </Field>
+                <Field wide label="备注">
+                  <textarea
+                    rows={3}
+                    value={form.description}
+                    onChange={(e) => update("description", e.target.value)}
+                  />
+                </Field>
+              </>
+            ) : (
+              <>
+                <Field label="工号 *">
+                  <Input
+                    required
+                    value={form.employee_no}
+                    onChange={(e) => update("employee_no", e.target.value)}
+                  />
+                </Field>
+                <Field label="所属部门 *">
+                  <Select
+                    required
+                    value={form.department_id}
+                    onChange={(e) =>
+                      update("department_id", e.target.value)
+                    }
+                  >
+                    <option value="">请选择部门</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="职称">
+                  <Input
+                    value={form.title}
+                    onChange={(e) => update("title", e.target.value)}
+                  />
+                </Field>
+              </>
+            )}
+          </div>
+          {error && <ErrorNotice>{error}</ErrorNotice>}
+        </div>
+        <div className="modal-actions">
+          <Dialog.Close asChild>
+            <Button type="button" variant="secondary">取消</Button>
+          </Dialog.Close>
+          <Button disabled={busy}>{busy ? "保存中…" : "保存"}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
