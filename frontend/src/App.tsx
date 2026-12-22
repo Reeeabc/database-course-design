@@ -12,6 +12,7 @@ import {
   getCoreRowModel,
   useReactTable,
 } from "@tanstack/react-table";
+import { Link, Navigate, matchRoutes, useLocation, useNavigate } from "react-router";
 import * as Dialog from "./components/ui/dialog";
 import { DatePicker } from "./components/ui/DatePicker";
 import { Badge, Button, Card, Empty, ErrorNotice, Field, Input, Select, Status, TableSkeleton } from "./components/ui/primitives";
@@ -63,7 +64,18 @@ import {
 
 
 
-type Screen = "overview" | "projects" | "departments" | "researchers";
+const screenPaths = {
+  overview: "/",
+  projects: "/projects",
+  departments: "/departments",
+  researchers: "/researchers",
+} as const;
+type Screen = keyof typeof screenPaths;
+const screenRoutes = (Object.keys(screenPaths) as Screen[]).map((screen) => ({
+  path: screenPaths[screen],
+  screen,
+}));
+
 type ProjectDraft = {
   name: string;
   department_id: string;
@@ -1730,15 +1742,17 @@ function Directory({
 }
 
 function Workspace({
+  screen,
   user,
   logout,
   notify,
 }: {
+  screen: Screen;
   user: User;
   logout: () => void;
   notify: (message: string, tone?: ToastTone) => void;
 }) {
-  const [screen, setScreen] = useState<Screen>("overview");
+  const navigate = useNavigate();
   const [departments, setDepartments] = useState<Department[]>([]),
     [researchers, setResearchers] = useState<Researcher[]>([]),
     [allProjects, setAllProjects] = useState<Project[]>([]),
@@ -1920,7 +1934,7 @@ function Workspace({
     notify(`已导出 ${source.length} 条科研项目台账`, "info");
   }
   function changeScreen(next: Screen) {
-    setScreen(next);
+    if (next !== screen) navigate(screenPaths[next]);
   }
   function openAllProjects() {
     changeScreen("projects");
@@ -2022,24 +2036,23 @@ function Workspace({
     <div className="app-shell">
       <div className={`floating-nav-wrap ${scrolled ? "topbar-scrolled" : ""}`}>
         <header className="floating-nav">
-          <button
-            type="button"
+          <Link
+            to={screenPaths.overview}
             className="nav-brand"
-            onClick={() => changeScreen("overview")}
             aria-label="返回科研总览"
           >
             <span className="brand-mark" aria-hidden="true">
               <FlaskConical size={18} strokeWidth={1.9} />
             </span>
             <strong>科研项目管理</strong>
-          </button>
+          </Link>
           <nav className="floating-nav-center" aria-label="主导航">
             <SegmentedControl
               mode="nav"
               ariaLabel="切换工作区页面"
               options={navOptions}
               value={screen}
-              onChange={changeScreen}
+              hrefFor={(value) => screenPaths[value]}
             />
           </nav>
           <div className="floating-nav-actions">
@@ -2387,16 +2400,15 @@ function Workspace({
           const Icon = item.icon;
           const active = screen === item.value;
           return (
-            <button
+            <Link
               key={item.value}
-              type="button"
+              to={screenPaths[item.value]}
               className={`mobile-dock-item ${active ? "mobile-dock-item-active" : ""}`}
               aria-current={active ? "page" : undefined}
-              onClick={() => changeScreen(item.value)}
             >
               <Icon size={19} strokeWidth={active ? 2.1 : 1.75} aria-hidden="true" />
               <span>{item.label}</span>
-            </button>
+            </Link>
           );
         })}
       </nav>
@@ -2430,6 +2442,8 @@ function Workspace({
 }
 
 export default function App() {
+  const location = useLocation();
+  const screen = matchRoutes(screenRoutes, location)?.[0].route.screen;
   const [user, setUser] = useState<User | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
@@ -2479,7 +2493,11 @@ export default function App() {
         </div>
       )}
       {user ? (
-        <Workspace user={user} logout={logout} notify={notify} />
+        screen ? (
+          <Workspace screen={screen} user={user} logout={logout} notify={notify} />
+        ) : (
+          <Navigate to={screenPaths.overview} replace />
+        )
       ) : (
         <Login
           onLogin={(value) => {

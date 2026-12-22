@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router";
 
 export type SegmentedOption<T extends string> = {
   value: T;
@@ -8,25 +9,21 @@ export type SegmentedOption<T extends string> = {
   badge?: number;
 };
 
-export function SegmentedControl<T extends string>({
-  options,
-  value,
-  onChange,
-  ariaLabel,
-  mode = "filter",
-  size = "md",
-  className = "",
-}: {
+type SegmentedControlProps<T extends string> = {
   options: SegmentedOption<T>[];
   value: T;
-  onChange: (value: T) => void;
   ariaLabel: string;
-  mode?: "nav" | "filter";
   size?: "sm" | "md";
   className?: string;
-}) {
+} & (
+  | { mode: "nav"; hrefFor: (value: T) => string }
+  | { mode?: "filter"; onChange: (value: T) => void }
+);
+
+export function SegmentedControl<T extends string>(props: SegmentedControlProps<T>) {
+  const { options, value, ariaLabel, size = "md", className = "" } = props;
   const containerRef = useRef<HTMLDivElement>(null);
-  const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const itemRefs = useRef<Record<string, HTMLElement | null>>({});
   const [indicator, setIndicator] = useState<{
     left: number;
     width: number;
@@ -55,13 +52,11 @@ export function SegmentedControl<T extends string>({
     return () => observer.disconnect();
   }, [value, options]);
 
-  const role = mode === "nav" ? undefined : "group";
-
   return (
     <div
       ref={containerRef}
       className={`segmented segmented-${size} ${className}`}
-      role={role}
+      role={props.mode === "nav" ? undefined : "group"}
       aria-label={ariaLabel}
     >
       <span
@@ -74,18 +69,14 @@ export function SegmentedControl<T extends string>({
       />
       {options.map((option) => {
         const active = option.value === value;
-        return (
-          <button
-            key={option.value}
-            ref={(node) => {
-              itemRefs.current[option.value] = node;
-            }}
-            type="button"
-            className={`segmented-item ${active ? "segmented-item-active" : ""}`}
-            aria-current={mode === "nav" && active ? "page" : undefined}
-            aria-pressed={mode === "filter" ? active : undefined}
-            onClick={() => onChange(option.value)}
-          >
+        const itemProps = {
+          ref: (node: HTMLElement | null) => {
+            itemRefs.current[option.value] = node;
+          },
+          className: `segmented-item ${active ? "segmented-item-active" : ""}`,
+        };
+        const content = (
+          <>
             {option.icon}
             {option.dotColor && (
               <span
@@ -100,6 +91,29 @@ export function SegmentedControl<T extends string>({
                 {option.badge > 99 ? "99+" : option.badge}
               </span>
             )}
+          </>
+        );
+        if (props.mode === "nav") {
+          return (
+            <Link
+              {...itemProps}
+              key={option.value}
+              to={props.hrefFor(option.value)}
+              aria-current={active ? "page" : undefined}
+            >
+              {content}
+            </Link>
+          );
+        }
+        return (
+          <button
+            {...itemProps}
+            key={option.value}
+            type="button"
+            aria-pressed={active}
+            onClick={() => props.onChange(option.value)}
+          >
+            {content}
           </button>
         );
       })}
