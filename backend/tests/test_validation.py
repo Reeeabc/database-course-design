@@ -10,7 +10,9 @@ with patch.dict(
     "os.environ",
     {"DATABASE_URL": "postgresql+psycopg://localhost/test_unused", "SESSION_SECRET": "0" * 32},
 ):
-    from app.main import LoginInput, ProjectInput, _validate_merged_input
+    from app.api_common import validate_merged_input
+    from app.main import LoginInput
+    from app.projects import ProjectInput
 
 
 class ValidationTests(TestCase):
@@ -34,7 +36,7 @@ class ValidationTests(TestCase):
         }
 
         with self.assertRaises(HTTPException) as error:
-            _validate_merged_input(ProjectInput, values)
+            validate_merged_input(ProjectInput, values)
 
         self.assertEqual(error.exception.status_code, 422)
         self.assertIn("end_date", json.dumps(error.exception.detail))
