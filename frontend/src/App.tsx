@@ -13,23 +13,29 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import * as Dialog from "./components/ui/dialog";
-import { Badge, Button, Card, Empty, ErrorNotice, Field, Input, Select, Status } from "./components/ui/primitives";
+import { DatePicker } from "./components/ui/DatePicker";
+import { Badge, Button, Card, Empty, ErrorNotice, Field, Input, Select, Status, TableSkeleton } from "./components/ui/primitives";
+import { SegmentedControl, type SegmentedOption } from "./components/ui/SegmentedControl";
+import { ToastViewport, useToasts, type ToastTone } from "./components/ui/Toast";
 import Overview from "./Overview";
 import ProjectSearch from "./ProjectSearch";
-import { DepartmentOverview, SidebarProgress } from "./WorkspaceInsights";
+import { DepartmentCards, type DepartmentRow } from "./WorkspaceInsights";
+import { downloadCsv } from "./utils/exportCsv";
 import {
   ArrowDownUp,
+  ArrowUpRight,
   Building2,
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
   CircleHelp,
   ClipboardList,
+  Download,
   ExternalLink,
   FlaskConical,
   LayoutDashboard,
+  LayoutGrid,
+  List,
   LogOut,
-  Menu,
   Pencil,
   Plus,
   Search,
@@ -39,6 +45,9 @@ import {
 import {
   api,
   ApiError,
+  auditLabel,
+  fetchAllProjects,
+  isClosedProject,
   money,
   send,
   type AuditStatus,
@@ -55,12 +64,6 @@ import {
 
 
 type Screen = "overview" | "projects" | "departments" | "researchers";
-const screenTitles: Record<Screen, string> = {
-  overview: "科研总览",
-  projects: "项目台账",
-  departments: "部门管理",
-  researchers: "科研人员",
-};
 type ProjectDraft = {
   name: string;
   department_id: string;
@@ -230,10 +233,15 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
     <main className="login-page">
       <section className="login-form-panel" aria-labelledby="login-title">
         <div className="login-card">
-          <div className="brand-mark" aria-hidden="true">
-            <FlaskConical size={21} strokeWidth={1.75} />
+          <div className="login-brand-row">
+            <div className="login-brand-halo" aria-hidden="true">
+              <div className="brand-mark">
+                <FlaskConical size={22} strokeWidth={1.85} />
+              </div>
+            </div>
+            <h1 id="login-title">科研项目管理系统</h1>
+            <p className="login-subtitle">项目台账 · 结题管理 · 经费审计</p>
           </div>
-          <h1 id="login-title">科研项目管理系统</h1>
           <form className="login-form" onSubmit={submit}>
             <Field label="用户名">
               <Input
@@ -257,23 +265,15 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
             </Field>
             {error && <ErrorNotice>{error}</ErrorNotice>}
             <Button disabled={busy} className="login-submit">
-              {busy ? "正在登录…" : "登录系统"}
+              {busy ? "正在登录…" : "登录工作台"}
             </Button>
           </form>
           <div className="login-form-foot">
             <CircleHelp size={14} strokeWidth={1.75} aria-hidden="true" />
-            如需账号，请联系管理员
+            如需账号或权限调整，请联系系统管理员
           </div>
         </div>
       </section>
-      <aside className="login-brand-panel" aria-hidden="true">
-        <div className="login-brand-content">
-          <div className="login-signature">
-            <div className="brand-mark"><FlaskConical size={34} strokeWidth={1.75} /></div>
-          </div>
-          <p>项目台账 · 结题管理 · 经费审计</p>
-        </div>
-      </aside>
     </main>
   );
 }
@@ -282,9 +282,11 @@ const col = createColumnHelper<Project>();
 function ProjectTable({
   projects,
   open,
+  highlightedNo,
 }: {
   projects: Project[];
   open: (project: Project) => void;
+  highlightedNo?: string | null;
 }) {
   const columns = useMemo(
     () => [
@@ -327,6 +329,24 @@ function ProjectTable({
         cell: (info) => (
           <span className="table-number">{money(info.getValue())}</span>
         ),
+      }),
+      col.display({
+        id: "closure_state",
+        header: "结题状态",
+        cell: (info) => {
+          const closed = isClosedProject(info.row.original);
+          const dateStr = info.row.original.closure?.actual_end_date;
+          return (
+            <span className="closure-cell">
+              <span className={`closure-badge ${closed ? "closure-badge-closed" : "closure-badge-open"}`}>
+                {closed ? "已结题" : "进行中"}
+              </span>
+              {closed && dateStr && (
+                <small className="closure-date">{dateStr.slice(0, 10).replaceAll("-", ".")}</small>
+              )}
+            </span>
+          );
+        },
       }),
       col.accessor("closure", {
         header: "审计状态",
@@ -373,7 +393,11 @@ function ProjectTable({
           </thead>
           <tbody>
             {table.getRowModel().rows.map((row) => (
-              <tr key={row.id} onClick={() => open(row.original)}>
+              <tr
+                key={row.id}
+                className={row.original.project_no === highlightedNo ? "row-highlight" : undefined}
+                onClick={() => open(row.original)}
+              >
                 {row.getVisibleCells().map((cell) => (
                   <td key={cell.id} className={cell.column.id === "budget" ? "table-budget" : undefined}>
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -388,7 +412,7 @@ function ProjectTable({
         {projects.map((project) => (
           <button
             type="button"
-            className="project-mobile-card"
+            className={`project-mobile-card ${project.project_no === highlightedNo ? "row-highlight" : ""}`}
             key={project.project_no}
             onClick={() => open(project)}
             aria-label={`查看${project.name}`}
@@ -401,6 +425,9 @@ function ProjectTable({
             <span className="project-mobile-meta">
               <span>{project.department_name}</span>
               <span>{money(project.budget)} 万元</span>
+              <span className={`closure-badge ${isClosedProject(project) ? "closure-badge-closed" : "closure-badge-open"}`}>
+                {isClosedProject(project) ? "已结题" : "进行中"}
+              </span>
               <Status status={project.closure?.audit_status || "pending"} />
             </span>
           </button>
@@ -564,18 +591,20 @@ function ProjectForm({
               />
             </Field>
             <Field label="项目开始日期 *">
-              <Input
-                type="date"
+              <DatePicker
                 required
+                ariaLabel="项目开始日期"
+                placeholder="选择开始日期"
                 value={draft.start_date}
-                onChange={(e) => update("start_date", e.target.value)}
+                onChange={(val) => update("start_date", val)}
               />
             </Field>
             <Field label="计划结束日期">
-              <Input
-                type="date"
+              <DatePicker
+                ariaLabel="计划结束日期"
+                placeholder="选择计划结束日期"
                 value={draft.end_date}
-                onChange={(e) => update("end_date", e.target.value)}
+                onChange={(val) => update("end_date", val)}
               />
             </Field>
           </div>
@@ -678,10 +707,11 @@ function ClosureForm({
         <div className="form-body">
           <div className="form-grid">
             <Field label="实际结束日期">
-              <Input
-                type="date"
+              <DatePicker
+                ariaLabel="实际结束日期"
+                placeholder="选择实际结束日期"
                 value={draft.actual_end_date}
-                onChange={(e) => update("actual_end_date", e.target.value)}
+                onChange={(val) => update("actual_end_date", val)}
               />
             </Field>
             <Field label="经费审计">
@@ -943,46 +973,219 @@ function Detail({
   );
 }
 
-const researcherTitles = ["全部", "教授", "副教授", "讲师"];
+function PaginationBar({
+  total,
+  page,
+  pageSize,
+  pageSizeOptions = [10, 20, 50],
+  onPageChange,
+  onPageSizeChange,
+}: {
+  total: number;
+  page: number;
+  pageSize: number;
+  pageSizeOptions?: number[];
+  onPageChange: (next: number) => void;
+  onPageSizeChange: (nextSize: number) => void;
+}) {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const pages: number[] = [];
+  const start = Math.max(1, Math.min(page - 2, totalPages - 4));
+  const end = Math.min(totalPages, start + 4);
+  for (let p = start; p <= end; p++) pages.push(p);
+
+  return (
+    <div className="pagination">
+      <div className="pagination-meta">
+        <span>
+          共 <strong>{total}</strong> 项 · 第 {page} / {totalPages} 页
+        </span>
+        <Select
+          aria-label="每页显示条数"
+          className="pagination-size"
+          value={pageSize}
+          onChange={(e) => onPageSizeChange(Number(e.target.value))}
+        >
+          {pageSizeOptions.map((size) => (
+            <option key={size} value={size}>
+              {size} 条/页
+            </option>
+          ))}
+        </Select>
+      </div>
+      <div className="pagination-nav">
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+          aria-label="上一页"
+        >
+          <ChevronLeft size={16} strokeWidth={1.8} />
+        </button>
+        {pages.map((p) => (
+          <button
+            key={p}
+            type="button"
+            className={p === page ? "pagination-current" : undefined}
+            aria-current={p === page ? "page" : undefined}
+            onClick={() => onPageChange(p)}
+          >
+            {p}
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(page + 1)}
+          aria-label="下一页"
+        >
+          <ChevronRight size={16} strokeWidth={1.8} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const researcherTitles = ["全部", "教授", "副教授", "讲师"] as const;
+const researcherTitleOptions: SegmentedOption<(typeof researcherTitles)[number]>[] = researcherTitles.map(
+  (title) => ({ value: title, label: title }),
+);
 const researcherTitleStyles = new Map([
   ["教授", "professor"],
   ["副教授", "associate"],
   ["讲师", "lecturer"],
 ]);
 
+type AuditFilter = "" | AuditStatus;
+const auditFilterOptions: SegmentedOption<AuditFilter>[] = [
+  { value: "", label: "全部" },
+  { value: "pending", label: "待审计", dotColor: "#F59E0B" },
+  { value: "pass", label: "已通过", dotColor: "#10B981" },
+  { value: "fail", label: "未通过", dotColor: "#F43F5E" },
+];
+
+type DeptViewMode = "cards" | "table";
+const deptViewOptions: SegmentedOption<DeptViewMode>[] = [
+  { value: "cards", label: "卡片", icon: <LayoutGrid size={14} strokeWidth={1.85} aria-hidden="true" /> },
+  { value: "table", label: "列表", icon: <List size={14} strokeWidth={1.85} aria-hidden="true" /> },
+];
+
 function Directory({
   kind,
   departments,
   researchers,
+  allProjects,
   dashboard,
   admin,
   reload,
+  notify,
+  onViewDepartmentProjects,
+  onViewLeaderProjects,
 }: {
   kind: "departments" | "researchers";
   departments: Department[];
   researchers: Researcher[];
+  allProjects: Project[];
   dashboard: Dashboard | null;
   admin: boolean;
   reload: () => void;
+  notify: (message: string, tone?: ToastTone) => void;
+  onViewDepartmentProjects?: (departmentId: string) => void;
+  onViewLeaderProjects?: (leaderId: string) => void;
 }) {
   const isDepartment = kind === "departments";
   const [queries, setQueries] = useState({ departments: "", researchers: "" });
+  const [deptSort, setDeptSort] = useState<"budget_desc" | "projects_desc" | "name_asc">("budget_desc");
+  const [deptView, setDeptView] = useState<DeptViewMode>("cards");
+  const [deptPage, setDeptPage] = useState(1);
+  const [deptPageSize, setDeptPageSize] = useState(12);
   const [researcherDepartment, setResearcherDepartment] = useState("");
-  const [researcherTitle, setResearcherTitle] = useState("全部");
+  const [researcherTitle, setResearcherTitle] = useState<(typeof researcherTitles)[number]>("全部");
+  const [researcherSort, setResearcherSort] = useState<"default" | "projects_desc" | "budget_desc">("default");
+  const [researcherPage, setResearcherPage] = useState(1);
+  const [researcherPageSize, setResearcherPageSize] = useState(10);
+
   const query = queries[kind].trim().toLowerCase();
-  const departmentNames = new Map(departments.map((item) => [item.id, item.name]));
+  const departmentNames = useMemo(
+    () => new Map(departments.map((item) => [item.id, item.name])),
+    [departments],
+  );
   const matches = (...fields: (string | null | undefined)[]) =>
     !query || fields.some((field) => field?.toLowerCase().includes(query));
-  const visibleDepartments = departments.filter((item) =>
-    matches(item.name, item.code, item.office, item.description),
-  );
-  const visibleResearchers = researchers.filter((item) =>
-    (!researcherDepartment || String(item.department_id) === researcherDepartment) &&
-    (researcherTitle === "全部" || item.title?.trim() === researcherTitle) &&
-    matches(item.name, item.employee_no, item.title, departmentNames.get(item.department_id)),
-  );
-  const visibleCount = isDepartment ? visibleDepartments.length : visibleResearchers.length;
+
+  const departmentRows: DepartmentRow[] = useMemo(() => {
+    const stats = new Map(dashboard?.departments.map((d) => [d.name, d]));
+    const totalBudget = Number(dashboard?.total_budget ?? 0);
+    const list = departments
+      .filter((item) => matches(item.name, item.code, item.office, item.description))
+      .map((department) => {
+        const stat = stats.get(department.name);
+        const budget = stat ? Number(stat.total_budget) : 0;
+        const count = stat?.project_count ?? 0;
+        const share = totalBudget > 0 ? (budget / totalBudget) * 100 : 0;
+        return { department, projectCount: count, totalBudget: budget, share };
+      });
+    return [...list].sort((a, b) => {
+      if (deptSort === "budget_desc") {
+        return b.totalBudget - a.totalBudget || a.department.name.localeCompare(b.department.name, "zh-CN");
+      }
+      if (deptSort === "projects_desc") {
+        return b.projectCount - a.projectCount || b.totalBudget - a.totalBudget;
+      }
+      return a.department.name.localeCompare(b.department.name, "zh-CN");
+    });
+  }, [departments, dashboard, query, deptSort]);
+
+  const researcherMetrics = useMemo(() => {
+    const map = new Map<number, { count: number; budget: number }>();
+    for (const p of allProjects) {
+      const current = map.get(p.leader_id) ?? { count: 0, budget: 0 };
+      current.count += 1;
+      current.budget += Number(p.budget || 0);
+      map.set(p.leader_id, current);
+    }
+    return map;
+  }, [allProjects]);
+
+  const researcherRows = useMemo(() => {
+    const filtered = researchers
+      .filter(
+        (item) =>
+          (!researcherDepartment || String(item.department_id) === researcherDepartment) &&
+          (researcherTitle === "全部" || item.title?.trim() === researcherTitle) &&
+          matches(item.name, item.employee_no, item.title, departmentNames.get(item.department_id)),
+      )
+      .map((researcher) => {
+        const stat = researcherMetrics.get(researcher.id) ?? { count: 0, budget: 0 };
+        return { researcher, projectCount: stat.count, totalBudget: stat.budget };
+      });
+    if (researcherSort === "projects_desc") {
+      return [...filtered].sort((a, b) => b.projectCount - a.projectCount || b.totalBudget - a.totalBudget);
+    }
+    if (researcherSort === "budget_desc") {
+      return [...filtered].sort((a, b) => b.totalBudget - a.totalBudget || b.projectCount - a.projectCount);
+    }
+    return filtered;
+  }, [researchers, researcherDepartment, researcherTitle, query, departmentNames, researcherMetrics, researcherSort]);
+
+  const visibleCount = isDepartment ? departmentRows.length : researcherRows.length;
   const hasFilter = query || (!isDepartment && (researcherDepartment || researcherTitle !== "全部"));
+
+  const safeDeptPage = Math.min(deptPage, Math.max(1, Math.ceil(departmentRows.length / deptPageSize)));
+  const pagedDepartments = departmentRows.slice(
+    (safeDeptPage - 1) * deptPageSize,
+    safeDeptPage * deptPageSize,
+  );
+
+  const safeResearcherPage = Math.min(
+    researcherPage,
+    Math.max(1, Math.ceil(researcherRows.length / researcherPageSize)),
+  );
+  const pagedResearchers = researcherRows.slice(
+    (safeResearcherPage - 1) * researcherPageSize,
+    safeResearcherPage * researcherPageSize,
+  );
+
   const [editing, setEditing] = useState<
     Department | Researcher | "new" | null
   >(null);
@@ -1049,11 +1252,16 @@ function Directory({
           title: form.title,
         };
     try {
+      const isNew = editing === "new";
       await api(
-        `/${kind}${editing === "new" ? "" : `/${editing?.id}`}`,
-        send(editing === "new" ? "POST" : "PATCH", body),
+        `/${kind}${isNew ? "" : `/${editing?.id}`}`,
+        send(isNew ? "POST" : "PATCH", body),
       );
       setEditing(null);
+      notify(
+        `${isNew ? "已新增" : "已更新"}${isDepartment ? "部门" : "科研人员"}「${form.name.trim()}」`,
+        "success",
+      );
       reload();
     } catch (e) {
       setError(messageOf(e));
@@ -1063,153 +1271,377 @@ function Directory({
   }
   const update = (key: keyof typeof form, value: string) =>
     setForm((previous) => ({ ...previous, [key]: value }));
+
+  function exportDirectoryCsv() {
+    if (isDepartment) {
+      downloadCsv(
+        "部门统计台账.csv",
+        ["部门名称", "部门编号", "办公地点", "项目数", "经费总额（万元）", "经费占比", "备注"],
+        departmentRows.map(({ department, projectCount, totalBudget, share }) => [
+          department.name,
+          department.code,
+          department.office || "",
+          projectCount,
+          totalBudget.toFixed(2),
+          `${share.toFixed(1)}%`,
+          department.description || "",
+        ]),
+      );
+      notify(`已导出 ${departmentRows.length} 条部门数据`, "info");
+    } else {
+      downloadCsv(
+        "科研人员业绩表.csv",
+        ["姓名", "工号", "所属部门", "职称", "主持项目数", "累计经费（万元）"],
+        researcherRows.map(({ researcher, projectCount, totalBudget }) => [
+          researcher.name,
+          researcher.employee_no,
+          departmentNames.get(researcher.department_id) || "",
+          researcher.title || "",
+          projectCount,
+          totalBudget.toFixed(2),
+        ]),
+      );
+      notify(`已导出 ${researcherRows.length} 条科研人员数据`, "info");
+    }
+  }
+
   return (
     <>
       <div className="page-heading">
-        <div>
+        <div className="page-heading-title">
           <h1>{isDepartment ? "部门管理" : "科研人员"}</h1>
+          <span className="record-count">{visibleCount} {isDepartment ? "个" : "人"}</span>
         </div>
-        {admin && (
-          <Button onClick={() => start("new")}>
-            <Plus size={17} strokeWidth={1.75} /> {isDepartment ? "新增部门" : "新增人员"}
+        <div className="page-heading-actions">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={visibleCount === 0}
+            onClick={exportDirectoryCsv}
+          >
+            <Download size={14} strokeWidth={1.9} /> 导出 CSV
           </Button>
-        )}
+          {admin && (
+            <Button size="sm" onClick={() => start("new")}>
+              <Plus size={16} strokeWidth={1.9} /> {isDepartment ? "新增部门" : "新增人员"}
+            </Button>
+          )}
+        </div>
       </div>
-      {isDepartment && (
-        <DepartmentOverview departments={departments} dashboard={dashboard} edit={admin ? start : undefined} />
-      )}
-      <Card className="directory-surface">
-        <div className="directory-head table-card-head">
-          <h2>
-            {isDepartment ? "部门列表" : "人员列表"}
-            <span className="record-count">{visibleCount}</span>
-          </h2>
-          <div className="directory-filters">
-            <div className="search-box directory-search">
-              <Search size={17} strokeWidth={1.75} aria-hidden="true" />
+
+      {isDepartment ? (
+        <div className="departments-workspace">
+          <div className="surface directory-bar">
+            <div className="search-box directory-bar-search">
+              <Search size={15} strokeWidth={1.85} aria-hidden="true" />
               <Input
-                type="search"
-                aria-label={isDepartment ? "搜索部门" : "搜索人员"}
-                placeholder={isDepartment ? "搜索部门名称或编号" : "搜索姓名或工号"}
-                value={queries[kind]}
+                type="text"
+                aria-label="筛选部门"
+                placeholder="筛选部门名称、编号、地点或备注"
+                value={queries.departments}
                 onChange={(event) => {
                   const value = event.target.value;
-                  setQueries((previous) => ({ ...previous, [kind]: value }));
+                  setQueries((previous) => ({ ...previous, departments: value }));
+                  setDeptPage(1);
                 }}
               />
+              {queries.departments && (
+                <button
+                  type="button"
+                  className="search-clear"
+                  aria-label="清空搜索"
+                  onClick={() => {
+                    setQueries((previous) => ({ ...previous, departments: "" }));
+                    setDeptPage(1);
+                  }}
+                >
+                  <X size={14} strokeWidth={2} />
+                </button>
+              )}
             </div>
-            {!isDepartment && (
-              <Select
-                aria-label="按所属部门筛选人员"
-                value={researcherDepartment}
-                onChange={(event) => setResearcherDepartment(event.target.value)}
-              >
-                <option value="">全部部门</option>
-                {departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </Select>
-            )}
+            <div className="directory-bar-controls">
+              <div className="sort-control">
+                <ArrowDownUp size={14} aria-hidden="true" strokeWidth={1.85} />
+                <Select
+                  aria-label="部门排序"
+                  value={deptSort}
+                  onChange={(e) => {
+                    setDeptSort(e.target.value as "budget_desc" | "projects_desc" | "name_asc");
+                    setDeptPage(1);
+                  }}
+                >
+                  <option value="budget_desc">经费从高到低</option>
+                  <option value="projects_desc">项目数从多到少</option>
+                  <option value="name_asc">名称排序</option>
+                </Select>
+              </div>
+              <SegmentedControl
+                size="sm"
+                mode="filter"
+                ariaLabel="切换部门展示视图"
+                options={deptViewOptions}
+                value={deptView}
+                onChange={setDeptView}
+              />
+            </div>
           </div>
+
+          {visibleCount > 0 ? (
+            deptView === "cards" ? (
+              <DepartmentCards
+                items={pagedDepartments}
+                edit={admin ? start : undefined}
+                onViewProjects={onViewDepartmentProjects}
+              />
+            ) : (
+              <Card className="directory-surface">
+                <div className="table-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">部门名称</th>
+                        <th scope="col">部门编号</th>
+                        <th scope="col">办公地点</th>
+                        <th scope="col">项目数</th>
+                        <th scope="col" className="table-budget">累计经费（万元）</th>
+                        <th scope="col">备注</th>
+                        {admin && <th scope="col" className="table-actions">操作</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pagedDepartments.map(({ department, projectCount, totalBudget }) => (
+                        <tr key={department.id}>
+                          <td><strong>{department.name}</strong></td>
+                          <td className="table-code">{department.code}</td>
+                          <td>{detailValue(department.office)}</td>
+                          <td>
+                            {onViewDepartmentProjects ? (
+                              <button
+                                type="button"
+                                className="metric-drill-btn"
+                                onClick={() => onViewDepartmentProjects(String(department.id))}
+                              >
+                                {projectCount} 项 <ArrowUpRight size={13} strokeWidth={2} aria-hidden="true" />
+                              </button>
+                            ) : (
+                              `${projectCount} 项`
+                            )}
+                          </td>
+                          <td className="table-budget">
+                            <span className="table-number">{money(totalBudget)}</span>
+                          </td>
+                          <td className="directory-remark">{detailValue(department.description)}</td>
+                          {admin && (
+                            <td className="table-actions">
+                              <button className="row-edit-button" onClick={() => start(department)}>
+                                <Pencil size={13} strokeWidth={1.75} aria-hidden="true" /> 编辑
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            )
+          ) : (
+            <Card className="directory-surface">
+              <Empty
+                title={hasFilter ? "没有匹配的部门" : "暂无部门"}
+                description={
+                  hasFilter
+                    ? "调整搜索词后重试。"
+                    : admin
+                    ? "点击右上角按钮添加第一个部门。"
+                    : "管理员添加部门资料后将在这里展示。"
+                }
+              />
+            </Card>
+          )}
+
+          {departmentRows.length > 12 && (
+            <Card className="directory-pagination-card">
+              <PaginationBar
+                total={departmentRows.length}
+                page={safeDeptPage}
+                pageSize={deptPageSize}
+                pageSizeOptions={[12, 24, 48]}
+                onPageChange={setDeptPage}
+                onPageSizeChange={(size) => {
+                  setDeptPageSize(size);
+                  setDeptPage(1);
+                }}
+              />
+            </Card>
+          )}
         </div>
-        {!isDepartment && (
-          <div className="researcher-title-filters" role="group" aria-label="按职称筛选人员">
-            <span>职称</span>
-            {researcherTitles.map((title) => (
-              <button
-                key={title}
-                type="button"
-                aria-pressed={researcherTitle === title}
-                onClick={() => setResearcherTitle(title)}
-              >
-                {title}
-              </button>
-            ))}
-          </div>
-        )}
-        {visibleCount > 0 ? (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  {(isDepartment
-                    ? ["部门名称", "部门编号", "办公地点", "备注"]
-                    : ["姓名", "工号", "所属部门", "职称"]
-                  ).map((x) => (
-                    <th key={x} scope="col">{x}</th>
-                  ))}
-                  {admin && <th scope="col" className="table-actions">操作</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {isDepartment
-                  ? visibleDepartments.map((item) => (
-                      <tr key={item.id}>
-                        <td>
-                          <strong>{item.name}</strong>
-                        </td>
-                        <td className="table-code">{item.code}</td>
-                        <td>{detailValue(item.office)}</td>
-                        <td className="directory-remark">{detailValue(item.description)}</td>
-                        {admin && (
-                          <td className="table-actions">
-                            <button
-                              className="row-edit-button"
-                              onClick={() => start(item)}
-                            >
-                              <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
-                              编辑
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    ))
-                  : visibleResearchers.map((item) => (
-                      <tr key={item.id}>
-                        <td>
-                          <span className="leader">
-                            <span className="avatar-small">
-                              {item.name.slice(0, 1)}
-                            </span>
-                            <strong>{item.name}</strong>
-                          </span>
-                        </td>
-                        <td className="table-code">{item.employee_no}</td>
-                        <td>{detailValue(departmentNames.get(item.department_id))}</td>
-                        <td>
-                          {item.title?.trim() ? (
-                            <span className="researcher-title" data-tone={researcherTitleStyles.get(item.title.trim())}>
-                              {item.title}
-                            </span>
-                          ) : detailValue(item.title)}
-                        </td>
-                        {admin && (
-                          <td className="table-actions">
-                            <button
-                              className="row-edit-button"
-                              onClick={() => start(item)}
-                            >
-                              <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
-                              编辑
-                            </button>
-                          </td>
-                        )}
-                      </tr>
+      ) : (
+        <Card className="directory-surface">
+          <div className="ledger-toolbar">
+            <div className="ledger-toolbar-row">
+              <div className="researcher-title-inline">
+                <span className="researcher-title-label">职称</span>
+                <SegmentedControl
+                  size="sm"
+                  mode="filter"
+                  ariaLabel="按职称筛选人员"
+                  options={researcherTitleOptions}
+                  value={researcherTitle}
+                  onChange={(value) => {
+                    setResearcherTitle(value);
+                    setResearcherPage(1);
+                  }}
+                />
+              </div>
+              <div className="ledger-toolbar-controls">
+                <div className="filters">
+                  <Select
+                    aria-label="按所属部门筛选人员"
+                    value={researcherDepartment}
+                    onChange={(event) => {
+                      setResearcherDepartment(event.target.value);
+                      setResearcherPage(1);
+                    }}
+                  >
+                    <option value="">全部部门</option>
+                    {departments.map((item) => (
+                      <option key={item.id} value={item.id}>{item.name}</option>
                     ))}
-              </tbody>
-            </table>
+                  </Select>
+                  <div className="sort-control">
+                    <ArrowDownUp size={14} aria-hidden="true" strokeWidth={1.85} />
+                    <Select
+                      aria-label="人员排序"
+                      value={researcherSort}
+                      onChange={(e) => {
+                        setResearcherSort(e.target.value as "default" | "projects_desc" | "budget_desc");
+                        setResearcherPage(1);
+                      }}
+                    >
+                      <option value="default">默认排序</option>
+                      <option value="projects_desc">主持项目从多到少</option>
+                      <option value="budget_desc">累计经费从高到低</option>
+                    </Select>
+                  </div>
+                </div>
+                <div className="search-box ledger-search">
+                  <Search size={15} strokeWidth={1.85} aria-hidden="true" />
+                  <Input
+                    type="text"
+                    aria-label="筛选科研人员"
+                    placeholder="筛选姓名、工号或部门"
+                    value={queries.researchers}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setQueries((previous) => ({ ...previous, researchers: value }));
+                      setResearcherPage(1);
+                    }}
+                  />
+                  {queries.researchers && (
+                    <button
+                      type="button"
+                      className="search-clear"
+                      aria-label="清空搜索"
+                      onClick={() => {
+                        setQueries((previous) => ({ ...previous, researchers: "" }));
+                        setResearcherPage(1);
+                      }}
+                    >
+                      <X size={14} strokeWidth={2} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
-        ) : (
-          <Empty
-            title={hasFilter ? "没有匹配的记录" : isDepartment ? "暂无部门" : "暂无人员"}
-            description={
-              hasFilter
-                ? "调整搜索词或筛选条件后重试。"
-                : admin
-                ? "点击右上角按钮添加第一条记录。"
-                : "管理员添加资料后将在这里展示。"
-            }
+
+          {visibleCount > 0 ? (
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">姓名</th>
+                    <th scope="col">工号</th>
+                    <th scope="col">所属部门</th>
+                    <th scope="col">职称</th>
+                    <th scope="col">主持项目</th>
+                    <th scope="col" className="table-budget">累计经费（万元）</th>
+                    {admin && <th scope="col" className="table-actions">操作</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedResearchers.map(({ researcher: item, projectCount, totalBudget }) => (
+                    <tr key={item.id}>
+                      <td>
+                        <span className="leader">
+                          <span className="avatar-small">{item.name.slice(0, 1)}</span>
+                          <strong>{item.name}</strong>
+                        </span>
+                      </td>
+                      <td className="table-code">{item.employee_no}</td>
+                      <td>{detailValue(departmentNames.get(item.department_id))}</td>
+                      <td>
+                        {item.title?.trim() ? (
+                          <span className="researcher-title" data-tone={researcherTitleStyles.get(item.title.trim())}>
+                            {item.title}
+                          </span>
+                        ) : detailValue(item.title)}
+                      </td>
+                      <td>
+                        {projectCount > 0 && onViewLeaderProjects ? (
+                          <button
+                            type="button"
+                            className="metric-drill-btn"
+                            onClick={() => onViewLeaderProjects(String(item.id))}
+                            aria-label={`查看${item.name}主持的${projectCount}个项目`}
+                          >
+                            {projectCount} 项 <ArrowUpRight size={13} strokeWidth={2} aria-hidden="true" />
+                          </button>
+                        ) : (
+                          <span className="muted">{projectCount} 项</span>
+                        )}
+                      </td>
+                      <td className="table-budget">
+                        <span className="table-number">{money(totalBudget)}</span>
+                      </td>
+                      {admin && (
+                        <td className="table-actions">
+                          <button className="row-edit-button" onClick={() => start(item)}>
+                            <Pencil size={13} strokeWidth={1.75} aria-hidden="true" /> 编辑
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty
+              title={hasFilter ? "没有匹配的科研人员" : "暂无人员"}
+              description={
+                hasFilter
+                  ? "调整搜索词或筛选条件后重试。"
+                  : admin
+                  ? "点击右上角按钮添加第一位科研人员。"
+                  : "管理员添加资料后将在这里展示。"
+              }
+            />
+          )}
+          <PaginationBar
+            total={researcherRows.length}
+            page={safeResearcherPage}
+            pageSize={researcherPageSize}
+            onPageChange={setResearcherPage}
+            onPageSizeChange={(size) => {
+              setResearcherPageSize(size);
+              setResearcherPage(1);
+            }}
           />
-        )}
-      </Card>
+        </Card>
+      )}
       {editing && (
         <Modal
           title={`${editing === "new" ? "新增" : "编辑"}${isDepartment ? "部门" : "科研人员"}`}
@@ -1297,11 +1729,19 @@ function Directory({
   );
 }
 
-function Workspace({ user, logout }: { user: User; logout: () => void }) {
-  const [screen, setScreen] = useState<Screen>("overview"),
-    [menuOpen, setMenuOpen] = useState(false);
+function Workspace({
+  user,
+  logout,
+  notify,
+}: {
+  user: User;
+  logout: () => void;
+  notify: (message: string, tone?: ToastTone) => void;
+}) {
+  const [screen, setScreen] = useState<Screen>("overview");
   const [departments, setDepartments] = useState<Department[]>([]),
     [researchers, setResearchers] = useState<Researcher[]>([]),
+    [allProjects, setAllProjects] = useState<Project[]>([]),
     [directoryError, setDirectoryError] = useState("");
   const [dashboard, setDashboard] = useState<Dashboard | null>(null),
     [dashboardError, setDashboardError] = useState(""),
@@ -1313,36 +1753,61 @@ function Workspace({ user, logout }: { user: User; logout: () => void }) {
     [search, setSearch] = useState(""),
     [department, setDepartment] = useState(""),
     [level, setLevel] = useState(""),
-    [audit, setAudit] = useState(""),
+    [audit, setAudit] = useState<AuditFilter>(""),
+    [closureFilter, setClosureFilter] = useState<"" | "closed" | "open">(""),
+    [leaderId, setLeaderId] = useState(""),
     [sort, setSort] = useState("created_desc"),
     [page, setPage] = useState(1),
+    [pageSize, setPageSize] = useState(10),
     [version, setVersion] = useState(0);
   const [selected, setSelected] = useState<Project | null>(null),
-    [form, setForm] = useState<"new" | "edit" | "closure" | null>(null);
+    [form, setForm] = useState<"new" | "edit" | "closure" | null>(null),
+    [highlightedNo, setHighlightedNo] = useState<string | null>(null),
+    [scrolled, setScrolled] = useState(false);
   const admin = user.role === "admin";
   const refresh = useCallback(() => setVersion((value) => value + 1), []);
   const openProject = useCallback((project: Project) => {
     setSelected(project);
   }, []);
   useEffect(() => {
-    let current = true;
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed === search) return;
+    const timer = window.setTimeout(() => {
+      setSearch(trimmed);
+      setPage(1);
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [query, search]);
+  useEffect(() => {
+    if (!highlightedNo) return;
+    const timer = window.setTimeout(() => setHighlightedNo(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [highlightedNo]);
+  useEffect(() => {
+    const controller = new AbortController();
     Promise.all([
-      api<Department[]>("/departments"),
-      api<Researcher[]>("/researchers"),
+      api<Department[]>("/departments", { signal: controller.signal }),
+      api<Researcher[]>("/researchers", { signal: controller.signal }),
+      fetchAllProjects(controller.signal).catch(() => [] as Project[]),
     ])
-      .then(([d, r]) => {
-        if (current) {
+      .then(([d, r, all]) => {
+        if (!controller.signal.aborted) {
           setDepartments(d);
           setResearchers(r);
+          setAllProjects(all);
           setDirectoryError("");
         }
       })
       .catch((e) => {
-        if (current) setDirectoryError(messageOf(e));
+        if (!controller.signal.aborted) setDirectoryError(messageOf(e));
       });
-    return () => {
-      current = false;
-    };
+    return () => controller.abort();
   }, [version]);
   useEffect(() => {
     let current = true;
@@ -1364,12 +1829,14 @@ function Workspace({ user, logout }: { user: User; logout: () => void }) {
       current = false;
     };
   }, [version]);
+  const useClientProjectView = Boolean(closureFilter || leaderId);
   useEffect(() => {
+    if (useClientProjectView) return;
     let current = true;
     setProjectLoading(true);
     const params = new URLSearchParams({
       page: String(page),
-      page_size: "10",
+      page_size: String(pageSize),
       sort,
     });
     if (search) params.set("q", search);
@@ -1392,10 +1859,90 @@ function Workspace({ user, logout }: { user: User; logout: () => void }) {
     return () => {
       current = false;
     };
-  }, [search, department, level, audit, sort, page, version]);
+  }, [useClientProjectView, search, department, level, audit, sort, page, pageSize, version]);
+
+  const filteredAllProjects = useMemo(() => {
+    const qLower = search.trim().toLowerCase();
+    const list = allProjects.filter((p) => {
+      if (qLower && !p.name.toLowerCase().includes(qLower) && !p.project_no.toLowerCase().includes(qLower)) {
+        return false;
+      }
+      if (department && String(p.department_id) !== department) return false;
+      if (level && p.level !== level) return false;
+      if (audit && (p.closure?.audit_status || "pending") !== audit) return false;
+      if (closureFilter === "closed" && !isClosedProject(p)) return false;
+      if (closureFilter === "open" && isClosedProject(p)) return false;
+      if (leaderId && String(p.leader_id) !== leaderId) return false;
+      return true;
+    });
+    if (sort === "project_no_desc") {
+      return [...list].sort((a, b) => b.project_no.localeCompare(a.project_no));
+    }
+    if (sort === "name_asc") {
+      return [...list].sort((a, b) => a.name.localeCompare(b.name, "zh-CN") || b.project_no.localeCompare(a.project_no));
+    }
+    if (sort === "budget_desc") {
+      return [...list].sort((a, b) => Number(b.budget) - Number(a.budget) || b.project_no.localeCompare(a.project_no));
+    }
+    return list;
+  }, [allProjects, search, department, level, audit, closureFilter, leaderId, sort]);
+
+  const displayedProjects: Page = useMemo(() => {
+    if (!useClientProjectView) return projects;
+    const total = filteredAllProjects.length;
+    const safePage = Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
+    return {
+      items: filteredAllProjects.slice((safePage - 1) * pageSize, safePage * pageSize),
+      total,
+      page: safePage,
+      page_size: pageSize,
+    };
+  }, [useClientProjectView, projects, filteredAllProjects, page, pageSize]);
+
+  function exportProjectsCsv() {
+    const source = allProjects.length > 0 ? filteredAllProjects : displayedProjects.items;
+    downloadCsv(
+      "科研项目台账.csv",
+      ["项目编号", "项目名称", "所属部门", "负责人", "项目级别", "项目类型", "经费总额（万元）", "结题状态", "实际结束日期", "审计状态"],
+      source.map((p) => [
+        p.project_no,
+        p.name,
+        p.department_name,
+        p.leader_name,
+        p.level,
+        p.project_type,
+        Number(p.budget).toFixed(2),
+        isClosedProject(p) ? "已结题" : "进行中",
+        p.closure?.actual_end_date ? p.closure.actual_end_date.slice(0, 10) : "",
+        auditLabel[p.closure?.audit_status || "pending"],
+      ]),
+    );
+    notify(`已导出 ${source.length} 条科研项目台账`, "info");
+  }
   function changeScreen(next: Screen) {
     setScreen(next);
-    setMenuOpen(false);
+  }
+  function openAllProjects() {
+    changeScreen("projects");
+    setQuery("");
+    setSearch("");
+    setDepartment("");
+    setLevel("");
+    setAudit("");
+    setClosureFilter("");
+    setLeaderId("");
+    setPage(1);
+  }
+  function openDepartment(departmentId: string) {
+    changeScreen("projects");
+    setQuery("");
+    setSearch("");
+    setDepartment(departmentId);
+    setLevel("");
+    setAudit("");
+    setClosureFilter("");
+    setLeaderId("");
+    setPage(1);
   }
   function openAudit(status: AuditStatus) {
     changeScreen("projects");
@@ -1404,234 +1951,367 @@ function Workspace({ user, logout }: { user: User; logout: () => void }) {
     setDepartment("");
     setLevel("");
     setAudit(status);
+    setClosureFilter("");
+    setLeaderId("");
+    setPage(1);
+  }
+  function openClosedProjects() {
+    changeScreen("projects");
+    setQuery("");
+    setSearch("");
+    setDepartment("");
+    setLevel("");
+    setAudit("");
+    setClosureFilter("closed");
+    setLeaderId("");
+    setPage(1);
+  }
+  function openLevel(nextLevel: string) {
+    changeScreen("projects");
+    setQuery("");
+    setSearch("");
+    setDepartment("");
+    setLevel(nextLevel);
+    setAudit("");
+    setClosureFilter("");
+    setLeaderId("");
+    setPage(1);
+  }
+  function openLeader(nextLeaderId: string) {
+    changeScreen("projects");
+    setQuery("");
+    setSearch("");
+    setDepartment("");
+    setLevel("");
+    setAudit("");
+    setClosureFilter("");
+    setLeaderId(nextLeaderId);
     setPage(1);
   }
   function saved(project: Project) {
+    const mode = form;
     setForm(null);
-    if (selected || form === "new") setSelected(project);
+    setHighlightedNo(project.project_no);
+    if (selected || mode === "new") setSelected(project);
+    if (mode === "new") {
+      notify(`已创建项目「${project.name}」`, "success");
+    } else if (mode === "closure") {
+      notify("结题与审计信息已保存", "success");
+    } else {
+      notify(`已更新项目「${project.name}」`, "success");
+    }
     refresh();
   }
-  const totalPages = Math.max(
-    1,
-    Math.ceil(projects.total / projects.page_size),
+  const hasActiveLedgerFilter = Boolean(search || department || level || audit || closureFilter || leaderId);
+  const navOptions: SegmentedOption<Screen>[] = useMemo(
+    () => [
+      { value: "overview", label: "科研总览", icon: <LayoutDashboard size={15} strokeWidth={1.85} aria-hidden="true" /> },
+      { value: "projects", label: "项目台账", icon: <ClipboardList size={15} strokeWidth={1.85} aria-hidden="true" /> },
+      { value: "departments", label: "部门管理", icon: <Building2 size={15} strokeWidth={1.85} aria-hidden="true" /> },
+      { value: "researchers", label: "科研人员", icon: <Users size={15} strokeWidth={1.85} aria-hidden="true" /> },
+    ],
+    [],
   );
+  const mobileNavItems: { value: Screen; label: string; icon: typeof LayoutDashboard }[] = [
+    { value: "overview", label: "总览", icon: LayoutDashboard },
+    { value: "projects", label: "台账", icon: ClipboardList },
+    { value: "departments", label: "部门", icon: Building2 },
+    { value: "researchers", label: "人员", icon: Users },
+  ];
   return (
     <div className="app-shell">
-      {menuOpen && (
-        <button
-          className="mobile-backdrop"
-          onClick={() => setMenuOpen(false)}
-          aria-label="关闭导航"
-        />
-      )}
-      <aside id="workspace-navigation" className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
-        <div className="sidebar-brand">
-          <div className="brand-mark">
-            <FlaskConical size={19} strokeWidth={1.75} />
-          </div>
-          <div>
-            <strong>科研项目管理</strong>
-          </div>
-        </div>
-        <div className="nav-label">工作空间</div>
-        <nav className="nav-group" aria-label="工作空间">
+      <div className={`floating-nav-wrap ${scrolled ? "topbar-scrolled" : ""}`}>
+        <header className="floating-nav">
           <button
-            className={screen === "overview" ? "active" : ""}
-            aria-current={screen === "overview" ? "page" : undefined}
+            type="button"
+            className="nav-brand"
             onClick={() => changeScreen("overview")}
+            aria-label="返回科研总览"
           >
-            <LayoutDashboard size={18} strokeWidth={1.75} /> 科研总览
+            <span className="brand-mark" aria-hidden="true">
+              <FlaskConical size={18} strokeWidth={1.9} />
+            </span>
+            <strong>科研项目管理</strong>
           </button>
-          <button
-            className={screen === "projects" ? "active" : ""}
-            aria-current={screen === "projects" ? "page" : undefined}
-            onClick={() => changeScreen("projects")}
-          >
-            <ClipboardList size={18} strokeWidth={1.75} /> 项目台账
-          </button>
-        </nav>
-        <div className="nav-label">基础资料</div>
-        <nav className="nav-group" aria-label="基础资料">
-          <button
-            className={screen === "departments" ? "active" : ""}
-            aria-current={screen === "departments" ? "page" : undefined}
-            onClick={() => changeScreen("departments")}
-          >
-            <Building2 size={18} strokeWidth={1.75} /> 部门管理
-          </button>
-          <button
-            className={screen === "researchers" ? "active" : ""}
-            aria-current={screen === "researchers" ? "page" : undefined}
-            onClick={() => changeScreen("researchers")}
-          >
-            <Users size={18} strokeWidth={1.75} /> 科研人员
-          </button>
-        </nav>
-        <div className="sidebar-bottom">
-          <SidebarProgress dashboard={dashboard} onPending={() => openAudit("pending")} />
-          <div className="sidebar-identity">
-            <div className="topbar-avatar" aria-hidden="true">{user.username.slice(0, 1).toUpperCase()}</div>
-            <div className="sidebar-identity-info">
-              <strong>{user.username}</strong>
-              <small>{admin ? "管理员" : "只读账号"}</small>
-            </div>
-          </div>
-        </div>
-      </aside>
-      <main className="main-content">
-        <header className="topbar">
-          <div className="topbar-inner">
-            <button
-              className="icon-button mobile-menu-button"
-              onClick={() => setMenuOpen(true)}
-              aria-label="打开导航"
-              aria-controls="workspace-navigation"
-              aria-expanded={menuOpen}
-            >
-              <Menu size={19} strokeWidth={1.75} />
-            </button>
-            <nav className="topbar-title" aria-label="面包屑">
-              <span>科研项目管理</span>
-              <ChevronRight size={13} aria-hidden="true" strokeWidth={1.75} />
-              <span aria-current="page">{screenTitles[screen]}</span>
-            </nav>
-            <div className="topbar-right">
-              <ProjectSearch onSelect={openProject} />
-              <span className="topbar-date">
-                <CalendarDays size={15} strokeWidth={1.75} />{" "}
-                {new Intl.DateTimeFormat("zh-CN", {
-                  year: "numeric",
-                  month: "long",
-                  day: "numeric",
-                }).format(new Date())}
-              </span>
-              <div className="topbar-user">
-                <div className="topbar-avatar" title={user.username}>
-                  {user.username.slice(0, 1).toUpperCase()}
-                </div>
-                <div className="topbar-user-info">
-                  <strong>{user.username}</strong>
-                  <small>{admin ? "管理员" : "只读账号"}</small>
-                </div>
-                <button
-                  className="icon-button topbar-sign-out"
-                  onClick={logout}
-                  aria-label="退出登录"
-                  title="退出登录"
-                >
-                  <LogOut size={18} strokeWidth={1.75} />
-                </button>
+          <nav className="floating-nav-center" aria-label="主导航">
+            <SegmentedControl
+              mode="nav"
+              ariaLabel="切换工作区页面"
+              options={navOptions}
+              value={screen}
+              onChange={changeScreen}
+            />
+          </nav>
+          <div className="floating-nav-actions">
+            <ProjectSearch
+              departments={departments}
+              researchers={researchers}
+              onSelectProject={openProject}
+              onSelectDepartment={openDepartment}
+              onSelectResearcher={(researcher) => openLeader(String(researcher.id))}
+            />
+            <div className="nav-user">
+              <div
+                className={`topbar-avatar ${admin ? "" : "topbar-avatar-viewer"}`}
+                title={`${user.username}（${admin ? "管理员" : "只读账号"}）`}
+                aria-hidden="true"
+              >
+                {user.username.slice(0, 1).toUpperCase()}
               </div>
+              <div className="nav-user-info">
+                <strong>{user.username}</strong>
+                <small>{admin ? "管理员" : "只读账号"}</small>
+              </div>
+              <button
+                type="button"
+                className="icon-button topbar-sign-out"
+                onClick={logout}
+                aria-label="退出登录"
+                title="退出登录"
+              >
+                <LogOut size={17} strokeWidth={1.8} />
+              </button>
             </div>
           </div>
         </header>
+      </div>
+      <main className="main-content">
         <div className="page-content">
           {directoryError && (
             <ErrorNotice>基础资料加载失败：{directoryError}</ErrorNotice>
           )}
+          <div className="screen-stage" key={screen}>
           {screen === "overview" && (
             <Overview
               data={dashboard}
+              departments={departments}
+              allProjects={allProjects}
               loading={dashboardLoading}
               error={dashboardError}
-              openProjects={() => changeScreen("projects")}
+              openProjects={openAllProjects}
               openProject={openProject}
               onAuditSelect={openAudit}
+              onClosedSelect={openClosedProjects}
+              onDepartmentSelect={openDepartment}
+              onLevelSelect={openLevel}
+              onNewProject={admin ? () => setForm("new") : undefined}
               revision={version}
             />
           )}
           {screen === "projects" && (
             <>
               <div className="page-heading">
-                <div>
+                <div className="page-heading-title">
                   <h1>项目台账</h1>
+                  <span className="record-count">{displayedProjects.total} 项</span>
                 </div>
-                {admin && (
-                  <Button onClick={() => setForm("new")}>
-                    <Plus size={17} strokeWidth={1.75} /> 新建项目
+                <div className="page-heading-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={displayedProjects.total === 0}
+                    onClick={exportProjectsCsv}
+                  >
+                    <Download size={14} strokeWidth={1.9} /> 导出 CSV
                   </Button>
-                )}
+                  {admin && (
+                    <Button size="sm" onClick={() => setForm("new")}>
+                      <Plus size={16} strokeWidth={1.9} /> 新建项目
+                    </Button>
+                  )}
+                </div>
               </div>
               <Card className="ledger">
-                <div className="ledger-head table-card-head">
-                  <h2>全部项目 <span className="record-count">{projects.total}</span></h2>
-                  <div className="filters">
-                    <form
-                      className="search-box"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        setSearch(query.trim());
-                        setPage(1);
-                      }}
-                    >
-                      <Search size={17} strokeWidth={1.75} />
-                      <Input
-                        aria-label="搜索项目名称"
-                        placeholder="搜索项目名称"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
+                <div className="ledger-toolbar">
+                  <div className="ledger-toolbar-row">
+                    <div className="ledger-status-tabs">
+                      <SegmentedControl
+                        size="sm"
+                        mode="filter"
+                        ariaLabel="按审计状态筛选项目"
+                        options={auditFilterOptions}
+                        value={audit}
+                        onChange={(value) => {
+                          setAudit(value);
+                          setPage(1);
+                        }}
                       />
-                      <button type="submit">搜索</button>
-                    </form>
-                    <Select
-                      aria-label="筛选所属部门"
-                      value={department}
-                      onChange={(e) => {
-                        setDepartment(e.target.value);
-                        setPage(1);
-                      }}
-                    >
-                      <option value="">全部部门</option>
-                      {departments.map((x) => (
-                        <option value={x.id} key={x.id}>
-                          {x.name}
-                        </option>
-                      ))}
-                    </Select>
-                    <Select
-                      aria-label="筛选项目级别"
-                      value={level}
-                      onChange={(e) => {
-                        setLevel(e.target.value);
-                        setPage(1);
-                      }}
-                    >
-                      <option value="">全部级别</option>
-                      {levels.map((x) => (
-                        <option key={x}>{x}</option>
-                      ))}
-                    </Select>
-                    <Select
-                      aria-label="筛选审计状态"
-                      value={audit}
-                      onChange={(e) => {
-                        setAudit(e.target.value);
-                        setPage(1);
-                      }}
-                    >
-                      <option value="">全部审计状态</option>
-                      <option value="pending">待审计</option>
-                      <option value="pass">已通过</option>
-                      <option value="fail">未通过</option>
-                    </Select>
-                    <div className="sort-control">
-                      <ArrowDownUp size={15} aria-hidden="true" strokeWidth={1.75} />
-                      <Select
-                        aria-label="项目排序"
-                        value={sort}
-                        onChange={(e) => {
-                          setSort(e.target.value);
+                    </div>
+                    <div className="ledger-toolbar-controls">
+                      <div className="filters">
+                        <Select
+                          aria-label="筛选结题状态"
+                          value={closureFilter}
+                          onChange={(e) => {
+                            setClosureFilter(e.target.value as "" | "closed" | "open");
+                            setPage(1);
+                          }}
+                        >
+                          <option value="">全部进度</option>
+                          <option value="closed">已结题</option>
+                          <option value="open">进行中</option>
+                        </Select>
+                        <Select
+                          aria-label="筛选所属部门"
+                          value={department}
+                          onChange={(e) => {
+                            setDepartment(e.target.value);
+                            setPage(1);
+                          }}
+                        >
+                          <option value="">全部部门</option>
+                          {departments.map((x) => (
+                            <option value={x.id} key={x.id}>
+                              {x.name}
+                            </option>
+                          ))}
+                        </Select>
+                        <Select
+                          aria-label="筛选项目级别"
+                          value={level}
+                          onChange={(e) => {
+                            setLevel(e.target.value);
+                            setPage(1);
+                          }}
+                        >
+                          <option value="">全部级别</option>
+                          {levels.map((x) => (
+                            <option key={x}>{x}</option>
+                          ))}
+                        </Select>
+                        <div className="sort-control">
+                          <ArrowDownUp size={14} aria-hidden="true" strokeWidth={1.85} />
+                          <Select
+                            aria-label="项目排序"
+                            value={sort}
+                            onChange={(e) => {
+                              setSort(e.target.value);
+                              setPage(1);
+                            }}
+                          >
+                            <option value="created_desc">最近创建</option>
+                            <option value="project_no_desc">项目编号</option>
+                            <option value="name_asc">项目名称</option>
+                            <option value="budget_desc">经费从高到低</option>
+                          </Select>
+                        </div>
+                      </div>
+                      <form
+                        className="search-box ledger-search"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          setSearch(query.trim());
                           setPage(1);
                         }}
                       >
-                        <option value="created_desc">最近创建</option>
-                        <option value="project_no_desc">项目编号</option>
-                        <option value="name_asc">项目名称</option>
-                        <option value="budget_desc">经费从高到低</option>
-                      </Select>
+                        <Search size={15} strokeWidth={1.85} aria-hidden="true" />
+                        <Input
+                          aria-label="筛选当前台账（名称或编号）"
+                          placeholder="筛选当前台账（名称或编号）"
+                          value={query}
+                          onChange={(e) => setQuery(e.target.value)}
+                        />
+                        {query && (
+                          <button
+                            type="button"
+                            className="search-clear"
+                            aria-label="清空搜索"
+                            onClick={() => {
+                              setQuery("");
+                              setSearch("");
+                              setPage(1);
+                            }}
+                          >
+                            <X size={14} strokeWidth={2} />
+                          </button>
+                        )}
+                      </form>
                     </div>
-                    {(search || department || level || audit) && (
+                  </div>
+                  {hasActiveLedgerFilter && (
+                    <div className="active-filters" aria-label="已选筛选条件">
+                      {search && (
+                        <button
+                          type="button"
+                          className="filter-chip"
+                          onClick={() => {
+                            setQuery("");
+                            setSearch("");
+                            setPage(1);
+                          }}
+                        >
+                          <span>关键词：{search}</span>
+                          <X size={12} strokeWidth={2.2} aria-hidden="true" />
+                        </button>
+                      )}
+                      {closureFilter && (
+                        <button
+                          type="button"
+                          className="filter-chip"
+                          onClick={() => {
+                            setClosureFilter("");
+                            setPage(1);
+                          }}
+                        >
+                          <span>结题：{closureFilter === "closed" ? "已结题" : "进行中"}</span>
+                          <X size={12} strokeWidth={2.2} aria-hidden="true" />
+                        </button>
+                      )}
+                      {department && (
+                        <button
+                          type="button"
+                          className="filter-chip"
+                          onClick={() => {
+                            setDepartment("");
+                            setPage(1);
+                          }}
+                        >
+                          <span>部门：{departments.find((x) => String(x.id) === department)?.name || department}</span>
+                          <X size={12} strokeWidth={2.2} aria-hidden="true" />
+                        </button>
+                      )}
+                      {leaderId && (
+                        <button
+                          type="button"
+                          className="filter-chip"
+                          onClick={() => {
+                            setLeaderId("");
+                            setPage(1);
+                          }}
+                        >
+                          <span>负责人：{researchers.find((x) => String(x.id) === leaderId)?.name || leaderId}</span>
+                          <X size={12} strokeWidth={2.2} aria-hidden="true" />
+                        </button>
+                      )}
+                      {level && (
+                        <button
+                          type="button"
+                          className="filter-chip"
+                          onClick={() => {
+                            setLevel("");
+                            setPage(1);
+                          }}
+                        >
+                          <span>级别：{level}</span>
+                          <X size={12} strokeWidth={2.2} aria-hidden="true" />
+                        </button>
+                      )}
+                      {audit && (
+                        <button
+                          type="button"
+                          className="filter-chip"
+                          onClick={() => {
+                            setAudit("");
+                            setPage(1);
+                          }}
+                        >
+                          <span>审计：{auditLabel[audit]}</span>
+                          <X size={12} strokeWidth={2.2} aria-hidden="true" />
+                        </button>
+                      )}
                       <button
+                        type="button"
                         className="reset-button"
                         onClick={() => {
                           setQuery("");
@@ -1639,55 +2319,49 @@ function Workspace({ user, logout }: { user: User; logout: () => void }) {
                           setDepartment("");
                           setLevel("");
                           setAudit("");
+                          setClosureFilter("");
+                          setLeaderId("");
                           setPage(1);
                         }}
                       >
-                        重置筛选
+                        重置全部
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
                 {projectError && (
                   <div className="ledger-error">
                     <ErrorNotice>{projectError}</ErrorNotice>
                   </div>
                 )}
-                {projectLoading ? (
-                  <div className="table-loading">正在加载项目…</div>
-                ) : projects.items.length ? (
-                  <ProjectTable projects={projects.items} open={openProject} />
+                {!useClientProjectView && projectLoading ? (
+                  <TableSkeleton rows={6} />
+                ) : displayedProjects.items.length ? (
+                  <ProjectTable
+                    projects={displayedProjects.items}
+                    open={openProject}
+                    highlightedNo={highlightedNo}
+                  />
                 ) : (
                   <Empty
                     title="没有找到项目"
                     description={
-                      search || department || level || audit
-                        ? "试试调整筛选条件。"
+                      hasActiveLedgerFilter
+                        ? "试试调整或清空筛选条件。"
                         : "录入项目后，项目台账将显示在这里。"
                     }
                   />
                 )}
-                <div className="pagination">
-                  <span>
-                    共 {projects.total} 项 · 第 {page} / {totalPages} 页
-                  </span>
-                  <div>
-                    <button
-                      disabled={page <= 1}
-                      onClick={() => setPage(page - 1)}
-                      aria-label="上一页"
-                    >
-                      <ChevronLeft size={16} strokeWidth={1.75} />
-                    </button>
-                    <span>{page}</span>
-                    <button
-                      disabled={page >= totalPages}
-                      onClick={() => setPage(page + 1)}
-                      aria-label="下一页"
-                    >
-                      <ChevronRight size={16} strokeWidth={1.75} />
-                    </button>
-                  </div>
-                </div>
+                <PaginationBar
+                  total={displayedProjects.total}
+                  page={displayedProjects.page}
+                  pageSize={pageSize}
+                  onPageChange={setPage}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size);
+                    setPage(1);
+                  }}
+                />
               </Card>
             </>
           )}
@@ -1696,13 +2370,36 @@ function Workspace({ user, logout }: { user: User; logout: () => void }) {
               kind={screen}
               departments={departments}
               researchers={researchers}
+              allProjects={allProjects}
               dashboard={dashboard}
               admin={admin}
               reload={refresh}
+              notify={notify}
+              onViewDepartmentProjects={openDepartment}
+              onViewLeaderProjects={openLeader}
             />
           )}
+          </div>
         </div>
       </main>
+      <nav className="mobile-dock" aria-label="移动端主导航">
+        {mobileNavItems.map((item) => {
+          const Icon = item.icon;
+          const active = screen === item.value;
+          return (
+            <button
+              key={item.value}
+              type="button"
+              className={`mobile-dock-item ${active ? "mobile-dock-item-active" : ""}`}
+              aria-current={active ? "page" : undefined}
+              onClick={() => changeScreen(item.value)}
+            >
+              <Icon size={19} strokeWidth={active ? 2.1 : 1.75} aria-hidden="true" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
       {selected && !form && (
         <Detail
           project={selected}
@@ -1736,6 +2433,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
+  const { toasts, push: notify, dismiss } = useToasts();
   useEffect(() => {
     let current = true;
     api<User>("/auth/me")
@@ -1757,6 +2455,7 @@ export default function App() {
     try {
       await api("/auth/logout", send("POST"));
       setUser(null);
+      notify("已安全退出登录", "info");
     } catch (e) {
       setError(messageOf(e));
     }
@@ -1780,15 +2479,17 @@ export default function App() {
         </div>
       )}
       {user ? (
-        <Workspace user={user} logout={logout} />
+        <Workspace user={user} logout={logout} notify={notify} />
       ) : (
         <Login
           onLogin={(value) => {
             setError("");
             setUser(value);
+            notify(`欢迎回来，${value.username}`, "success");
           }}
         />
       )}
+      <ToastViewport toasts={toasts} onDismiss={dismiss} />
     </>
   );
 }

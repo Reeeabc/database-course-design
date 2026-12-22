@@ -136,3 +136,18 @@ export const auditLabel: Record<AuditStatus, string> = {
   pass: "已通过",
   fail: "未通过",
 };
+
+export const isClosedProject = (project: Project) =>
+  Boolean(project.closure?.actual_end_date);
+
+export async function fetchAllProjects(signal?: AbortSignal): Promise<Project[]> {
+  const first = await api<Page>("/projects?page=1&page_size=100&sort=created_desc", { signal });
+  if (first.total <= first.items.length) return first.items;
+  const totalPages = Math.ceil(first.total / 100);
+  const pages = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, index) =>
+      api<Page>(`/projects?page=${index + 2}&page_size=100&sort=created_desc`, { signal }),
+    ),
+  );
+  return [first, ...pages].flatMap((page) => page.items);
+}

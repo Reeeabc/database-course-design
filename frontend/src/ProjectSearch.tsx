@@ -1,12 +1,29 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
-import { ChevronRight, FolderKanban, Search, X } from "lucide-react";
-import { api, type Page, type Project } from "./api";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import { Building2, ChevronRight, FolderKanban, Search, UserRound, X } from "lucide-react";
+import { api, type Department, type Page, type Project, type Researcher } from "./api";
 import * as Dialog from "./components/ui/dialog";
 import { Status } from "./components/ui/primitives";
 
 type SearchResponse = { query: string; items: Project[]; error?: string };
 
-export default function ProjectSearch({ onSelect }: { onSelect: (project: Project) => void }) {
+type CommandItem =
+  | { kind: "project"; key: string; project: Project }
+  | { kind: "department"; key: string; department: Department }
+  | { kind: "researcher"; key: string; researcher: Researcher; departmentName: string };
+
+export default function ProjectSearch({
+  departments,
+  researchers,
+  onSelectProject,
+  onSelectDepartment,
+  onSelectResearcher,
+}: {
+  departments: Department[];
+  researchers: Researcher[];
+  onSelectProject: (project: Project) => void;
+  onSelectDepartment: (departmentId: string) => void;
+  onSelectResearcher: (researcher: Researcher) => void;
+}) {
   const [open, setOpen] = useState(false);
   const selecting = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -28,12 +45,29 @@ export default function ProjectSearch({ onSelect }: { onSelect: (project: Projec
     return () => window.removeEventListener("keydown", handleShortcut);
   }, [open]);
 
+  function execute(item: CommandItem) {
+    selecting.current = item.kind === "project";
+    setOpen(false);
+    if (item.kind === "project") {
+      onSelectProject(item.project);
+    } else if (item.kind === "department") {
+      onSelectDepartment(String(item.department.id));
+    } else {
+      onSelectResearcher(item.researcher);
+    }
+  }
+
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
-        <button type="button" className="project-search-trigger" aria-label="全局搜索项目" aria-keyshortcuts="Control+K Meta+K">
-          <Search size={17} strokeWidth={1.75} aria-hidden="true" />
-          <span>搜索项目</span>
+        <button
+          type="button"
+          className="project-search-trigger"
+          aria-label="全局搜索项目、人员或部门"
+          aria-keyshortcuts="Control+K Meta+K"
+        >
+          <Search size={15} strokeWidth={1.9} aria-hidden="true" />
+          <span>全局搜索 项目 / 人员 / 部门</span>
           <kbd>{shortcut}</kbd>
         </button>
       </Dialog.Trigger>
@@ -51,38 +85,45 @@ export default function ProjectSearch({ onSelect }: { onSelect: (project: Projec
             selecting.current = false;
           }}
         >
-          <Dialog.Title className="sr-only">搜索科研项目</Dialog.Title>
-          <Dialog.Description className="sr-only">按项目名称或编号检索，选择结果即可打开详情。</Dialog.Description>
-          <SearchPanel input={input} onSelect={(project) => {
-            selecting.current = true;
-            setOpen(false);
-            onSelect(project);
-          }} />
+          <Dialog.Title className="sr-only">全局命令搜索</Dialog.Title>
+          <Dialog.Description className="sr-only">搜索科研项目、部门或科研人员，选择结果即可直达详情或关联台账。</Dialog.Description>
+          <SearchPanel
+            input={input}
+            departments={departments}
+            researchers={researchers}
+            onExecute={execute}
+          />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function SearchPanel({ input, onSelect }: {
+function SearchPanel({
+  input,
+  departments,
+  researchers,
+  onExecute,
+}: {
   input: RefObject<HTMLInputElement | null>;
-  onSelect: (project: Project) => void;
+  departments: Department[];
+  researchers: Researcher[];
+  onExecute: (item: CommandItem) => void;
 }) {
   const listId = useId();
   const [keyword, setKeyword] = useState("");
   const [active, setActive] = useState(0);
   const [response, setResponse] = useState<SearchResponse | null>(null);
   const query = keyword.trim();
+  const lower = query.toLowerCase();
   const result = response?.query === query ? response : null;
-  const projects = result?.items ?? [];
-  const activeId = projects[active] ? `${listId}-${projects[active].project_no}` : undefined;
 
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       const params = new URLSearchParams({
         page: "1",
-        page_size: query ? "8" : "5",
+        page_size: query ? "6" : "5",
         sort: "created_desc",
       });
       if (query) params.set("q", query);
@@ -94,45 +135,92 @@ function SearchPanel({ input, onSelect }: {
           setResponse({ query, items: [], error: error instanceof Error ? error.message : "搜索失败，请重试。" });
         }
       }
-    }, query ? 160 : 0);
+    }, query ? 150 : 0);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
   }, [query]);
 
+  const departmentNames = useMemo(
+    () => new Map(departments.map((d) => [d.id, d.name])),
+    [departments],
+  );
+
+  const matchedProjects: CommandItem[] = useMemo(
+    () => (result?.items ?? []).map((project) => ({ kind: "project", key: `p-${project.project_no}`, project })),
+    [result],
+  );
+
+  const matchedDepartments: CommandItem[] = useMemo(() => {
+    if (!lower) return [];
+    return departments
+      .filter((d) =>
+        [d.name, d.code, d.office, d.description].some((field) => field?.toLowerCase().includes(lower)),
+      )
+      .slice(0, 4)
+      .map((department) => ({ kind: "department", key: `d-${department.id}`, department }));
+  }, [departments, lower]);
+
+  const matchedResearchers: CommandItem[] = useMemo(() => {
+    if (!lower) return [];
+    return researchers
+      .filter((r) =>
+        [r.name, r.employee_no, r.title, departmentNames.get(r.department_id)].some((field) =>
+          field?.toLowerCase().includes(lower),
+        ),
+      )
+      .slice(0, 4)
+      .map((researcher) => ({
+        kind: "researcher",
+        key: `r-${researcher.id}`,
+        researcher,
+        departmentName: departmentNames.get(researcher.department_id) || "",
+      }));
+  }, [researchers, lower, departmentNames]);
+
+  const allItems = useMemo(
+    () => [...matchedProjects, ...matchedDepartments, ...matchedResearchers],
+    [matchedProjects, matchedDepartments, matchedResearchers],
+  );
+
+  const safeActive = allItems.length ? Math.min(active, allItems.length - 1) : 0;
+  const activeId = allItems[safeActive] ? `${listId}-${allItems[safeActive].key}` : undefined;
+
   useEffect(() => {
     if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
   }, [activeId]);
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing || !projects.length) return;
+    if (event.nativeEvent.isComposing || !allItems.length) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const direction = event.key === "ArrowDown" ? 1 : -1;
-      setActive((previous) => (previous + direction + projects.length) % projects.length);
+      setActive((previous) => (previous + direction + allItems.length) % allItems.length);
     }
-    if (event.key === "Enter" && projects[active]) {
+    if (event.key === "Enter" && allItems[safeActive]) {
       event.preventDefault();
-      onSelect(projects[active]);
+      onExecute(allItems[safeActive]);
     }
   }
+
+  let runningIndex = 0;
 
   return (
     <>
       <div className="project-search-input">
-        <Search size={21} strokeWidth={1.75} aria-hidden="true" />
+        <Search size={19} strokeWidth={1.85} aria-hidden="true" />
         <input
           ref={input}
-          aria-label="项目名称或编号"
+          aria-label="全局搜索项目、人员或部门"
           role="combobox"
           aria-autocomplete="list"
           aria-controls={listId}
-          aria-expanded={projects.length > 0}
+          aria-expanded={allItems.length > 0}
           aria-activedescendant={activeId}
           spellCheck={false}
           autoComplete="off"
-          placeholder="输入项目名称或编号"
+          placeholder="搜索项目名称 / 编号、部门或科研人员…"
           value={keyword}
           onChange={(event) => {
             setActive(0);
@@ -142,45 +230,137 @@ function SearchPanel({ input, onSelect }: {
         />
         <Dialog.Close asChild>
           <button type="button" className="icon-button" aria-label="关闭搜索">
-            <X size={17} strokeWidth={1.75} />
+            <X size={17} strokeWidth={1.8} />
           </button>
         </Dialog.Close>
       </div>
       <div className="project-search-results" aria-busy={!result}>
-        {projects.length > 0 && <p className="project-search-group">{query ? "搜索结果" : "最近录入"}</p>}
-        <div id={listId} role="listbox" aria-label="项目搜索结果">
-          {projects.map((project, index) => (
-            <button
-              key={project.project_no}
-              id={`${listId}-${project.project_no}`}
-              type="button"
-              role="option"
-              tabIndex={-1}
-              aria-selected={index === active}
-              className="project-search-result"
-              onMouseMove={() => setActive(index)}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => onSelect(project)}
-            >
-              <span className="project-search-result-icon"><FolderKanban size={18} strokeWidth={1.75} aria-hidden="true" /></span>
-              <span className="project-search-result-main">
-                <strong>{project.name}</strong>
-                <small><span>{project.project_no}</span>{project.department_name && <span>{project.department_name}</span>}</small>
-              </span>
-              <Status status={project.closure?.audit_status ?? "pending"} />
-              <ChevronRight className="project-search-result-chevron" size={15} strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          ))}
+        <div id={listId} role="listbox" aria-label="全局搜索结果">
+          {matchedProjects.length > 0 && (
+            <>
+              <p className="project-search-group">{query ? "科研项目" : "最近录入项目"}</p>
+              {matchedProjects.map((item) => {
+                if (item.kind !== "project") return null;
+                const index = runningIndex++;
+                const { project } = item;
+                return (
+                  <button
+                    key={item.key}
+                    id={`${listId}-${item.key}`}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={index === safeActive}
+                    className="project-search-result"
+                    onMouseMove={() => setActive(index)}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => onExecute(item)}
+                  >
+                    <span className="project-search-result-icon">
+                      <FolderKanban size={17} strokeWidth={1.8} aria-hidden="true" />
+                    </span>
+                    <span className="project-search-result-main">
+                      <strong>{project.name}</strong>
+                      <small>
+                        <span>{project.project_no}</span>
+                        {project.department_name && <span>{project.department_name}</span>}
+                        {project.leader_name && <span>{project.leader_name}</span>}
+                      </small>
+                    </span>
+                    <Status status={project.closure?.audit_status ?? "pending"} />
+                    <ChevronRight className="project-search-result-chevron" size={15} strokeWidth={1.8} aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </>
+          )}
+
+          {matchedDepartments.length > 0 && (
+            <>
+              <p className="project-search-group">所属部门</p>
+              {matchedDepartments.map((item) => {
+                if (item.kind !== "department") return null;
+                const index = runningIndex++;
+                const { department } = item;
+                return (
+                  <button
+                    key={item.key}
+                    id={`${listId}-${item.key}`}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={index === safeActive}
+                    className="project-search-result"
+                    onMouseMove={() => setActive(index)}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => onExecute(item)}
+                  >
+                    <span className="project-search-result-icon project-search-icon-dept">
+                      <Building2 size={17} strokeWidth={1.8} aria-hidden="true" />
+                    </span>
+                    <span className="project-search-result-main">
+                      <strong>{department.name}</strong>
+                      <small>
+                        <span>{department.code}</span>
+                        {department.office && <span>{department.office}</span>}
+                      </small>
+                    </span>
+                    <span className="command-action-tag">查看部门项目</span>
+                    <ChevronRight className="project-search-result-chevron" size={15} strokeWidth={1.8} aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </>
+          )}
+
+          {matchedResearchers.length > 0 && (
+            <>
+              <p className="project-search-group">科研人员</p>
+              {matchedResearchers.map((item) => {
+                if (item.kind !== "researcher") return null;
+                const index = runningIndex++;
+                const { researcher, departmentName } = item;
+                return (
+                  <button
+                    key={item.key}
+                    id={`${listId}-${item.key}`}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={index === safeActive}
+                    className="project-search-result"
+                    onMouseMove={() => setActive(index)}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => onExecute(item)}
+                  >
+                    <span className="project-search-result-icon project-search-icon-person">
+                      <UserRound size={17} strokeWidth={1.8} aria-hidden="true" />
+                    </span>
+                    <span className="project-search-result-main">
+                      <strong>{researcher.name}</strong>
+                      <small>
+                        <span>{researcher.employee_no}</span>
+                        {departmentName && <span>{departmentName}</span>}
+                        {researcher.title && <span>{researcher.title}</span>}
+                      </small>
+                    </span>
+                    <span className="command-action-tag">查看主持项目</span>
+                    <ChevronRight className="project-search-result-chevron" size={15} strokeWidth={1.8} aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </>
+          )}
         </div>
-        {projects.length === 0 && (
+        {allItems.length === 0 && (
           <div className="project-search-message" role="status">
-            {!result ? "正在搜索…" : (result.error ?? (query ? "没有匹配的项目" : "暂无项目"))}
+            {!result ? "正在检索…" : (result.error ?? (query ? "未找到匹配的项目、部门或人员" : "暂无项目"))}
           </div>
         )}
       </div>
       <div className="project-search-footer" aria-hidden="true">
         <span><kbd>↑</kbd><kbd>↓</kbd> 移动</span>
-        <span><kbd>↵</kbd> 打开详情</span>
+        <span><kbd>↵</kbd> 直达结果</span>
         <span><kbd>Esc</kbd> 关闭</span>
       </div>
     </>
