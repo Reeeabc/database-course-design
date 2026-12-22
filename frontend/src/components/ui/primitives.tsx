@@ -32,15 +32,16 @@ export function Select({ children, ...props }: SelectHTMLAttributes<HTMLSelectEl
   );
 }
 
-export function Field({ label, children, hint, wide }: {
+export function Field({ label, children, hint, wide, required }: {
   label: string;
   children: ReactNode;
   hint?: string;
   wide?: boolean;
+  required?: boolean;
 }) {
   return (
     <label className={`field${wide ? " field-wide" : ""}`}>
-      <span>{label}</span>
+      <span>{label}{required && <span className="field-required"> *</span>}</span>
       {children}
       {hint && <small>{hint}</small>}
     </label>

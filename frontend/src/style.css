@@ -407,6 +407,7 @@ a:hover { text-decoration: underline; }
   font-weight: 500;
 }
 .field :is(input, select, textarea) { font-size: 14px; font-weight: 400; }
+.field-required { color: #e11d48; }
 .field small { font-size: 12px; font-weight: 400; }
 .field-wide { grid-column: 1 / -1; }
 

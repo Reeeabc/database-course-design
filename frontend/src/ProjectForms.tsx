@@ -135,7 +135,7 @@ export function ProjectForm({
         <div className="form-body">
           <div className="form-section-title">基本信息</div>
           <div className="form-grid">
-            <Field label="项目名称 *" wide>
+            <Field label="项目名称" wide required>
               <Input
                 required
                 maxLength={60}
@@ -144,7 +144,7 @@ export function ProjectForm({
                 placeholder="请输入项目名称"
               />
             </Field>
-            <Field label="所属部门 *">
+            <Field label="所属部门" required>
               <Select
                 required
                 value={draft.department_id}
@@ -158,7 +158,7 @@ export function ProjectForm({
                 ))}
               </Select>
             </Field>
-            <Field label="项目负责人 *">
+            <Field label="项目负责人" required>
               <Select
                 required
                 value={draft.leader_id}
@@ -175,7 +175,7 @@ export function ProjectForm({
                 ))}
               </Select>
             </Field>
-            <Field label="项目类型 *">
+            <Field label="项目类型" required>
               <Select
                 value={draft.project_type}
                 onChange={(e) => update("project_type", e.target.value)}
@@ -184,7 +184,7 @@ export function ProjectForm({
                 <option>横向</option>
               </Select>
             </Field>
-            <Field label="项目级别 *">
+            <Field label="项目级别" required>
               <Select
                 value={draft.level}
                 onChange={(e) => update("level", e.target.value)}
@@ -202,7 +202,7 @@ export function ProjectForm({
                 placeholder="如：管理科学与工程"
               />
             </Field>
-            <Field label="主要承担人数 *">
+            <Field label="主要承担人数" required>
               <Input
                 type="number"
                 min="1"
@@ -213,7 +213,7 @@ export function ProjectForm({
                 placeholder="请输入人数"
               />
             </Field>
-            <Field label="项目开始日期 *">
+            <Field label="项目开始日期" required>
               <DatePicker
                 required
                 ariaLabel="项目开始日期"
@@ -243,7 +243,7 @@ export function ProjectForm({
                 placeholder="请输入委托单位"
               />
             </Field>
-            <Field label="经费总额（万元） *">
+            <Field label="经费总额（万元）" required>
               <Input
                 type="number"
                 min="0"

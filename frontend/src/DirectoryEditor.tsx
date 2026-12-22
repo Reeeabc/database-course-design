@@ -77,7 +77,7 @@ export default function DirectoryEditor({
       <form onSubmit={submit}>
         <div className="form-body">
           <div className="form-grid">
-            <Field label={`${isDepartment ? "部门名称" : "姓名"} *`}>
+            <Field label={isDepartment ? "部门名称" : "姓名"} required>
               <Input
                 required
                 value={form.name}
@@ -86,7 +86,7 @@ export default function DirectoryEditor({
             </Field>
             {isDepartment ? (
               <>
-                <Field label="部门编号 *">
+                <Field label="部门编号" required>
                   <Input
                     required
                     value={form.code}
@@ -109,14 +109,14 @@ export default function DirectoryEditor({
               </>
             ) : (
               <>
-                <Field label="工号 *">
+                <Field label="工号" required>
                   <Input
                     required
                     value={form.employee_no}
                     onChange={(e) => update("employee_no", e.target.value)}
                   />
                 </Field>
-                <Field label="所属部门 *">
+                <Field label="所属部门" required>
                   <Select
                     required
                     value={form.department_id}
