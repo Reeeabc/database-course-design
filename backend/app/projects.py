@@ -156,9 +156,11 @@ def list_projects(
     department_id: int | None = None,
     level: ProjectLevel | None = None,
     audit_status: AuditStatus | None = None,
+    closure_status: Literal["closed", "open"] | None = None,
+    leader_id: int | None = Query(default=None, gt=0),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=12, ge=1, le=100),
-    sort: Literal["created_desc", "project_no_desc", "name_asc", "budget_desc"] = "created_desc",
+    sort: Literal["created_desc", "project_no_desc", "name_asc", "budget_desc", "pending_first"] = "created_desc",
 ):
     filters = []
     params: dict = {}
@@ -177,12 +179,20 @@ def list_projects(
             "WHEN closure.audit_passed THEN 'pass' ELSE 'fail' END, 'pending') = :audit_status"
         )
         params["audit_status"] = audit_status
+    if closure_status == "closed":
+        filters.append("closure.actual_end_date IS NOT NULL")
+    elif closure_status == "open":
+        filters.append("closure.actual_end_date IS NULL")
+    if leader_id is not None:
+        filters.append("project.leader_id = :leader_id")
+        params["leader_id"] = leader_id
     where = " WHERE " + " AND ".join(filters) if filters else ""
     order_by = {
         "created_desc": "project.created_at DESC, project.project_no DESC",
         "project_no_desc": "project.project_no DESC",
         "name_asc": "project.name ASC, project.project_no DESC",
         "budget_desc": "project.budget DESC, project.project_no DESC",
+        "pending_first": "(closure.audit_passed IS NULL) DESC, project.created_at DESC, project.project_no DESC",
     }[sort]
 
     with engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection:

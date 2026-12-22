@@ -206,17 +206,30 @@ def update_department(department_id: int, payload: DepartmentPatch, user: Admin)
 
 
 @app.get("/api/researchers")
-def list_researchers(user: User):
+def list_researchers(user: User, include_project_stats: bool = False):
+    stats_columns = ""
+    stats_join = ""
+    if include_project_stats:
+        stats_columns = """,
+                       COALESCE(stats.project_count, 0) AS project_count,
+                       COALESCE(stats.total_budget, 0)::text AS total_budget"""
+        stats_join = """
+                LEFT JOIN (
+                    SELECT leader_id, count(*) AS project_count, sum(budget) AS total_budget
+                    FROM projects
+                    GROUP BY leader_id
+                ) AS stats ON stats.leader_id = researcher.id"""
     with engine.connect() as connection:
         rows = connection.execute(
             text(
-                """
+                f"""
                 SELECT researcher.id, researcher.employee_no, researcher.name,
                        researcher.department_id, department.name AS department_name,
                        researcher.title, researcher.email, researcher.phone,
-                       researcher.joined_at
+                       researcher.joined_at{stats_columns}
                 FROM researchers AS researcher
                 JOIN departments AS department ON department.id = researcher.department_id
+                {stats_join}
                 ORDER BY department.name, researcher.name
                 """
             )
@@ -299,7 +312,9 @@ def dashboard(user: User):
                 SELECT count(*) AS project_count,
                        COALESCE(sum(project.budget), 0)::NUMERIC(12,2) AS total_budget,
                        count(*) FILTER (WHERE closure.actual_end_date IS NOT NULL) AS closed_count,
-                       count(*) FILTER (WHERE closure.audit_passed IS NULL) AS pending_audit_count
+                       count(*) FILTER (WHERE closure.audit_passed IS NULL) AS pending_audit_count,
+                       count(*) FILTER (WHERE closure.audit_passed IS TRUE) AS passed_audit_count,
+                       count(*) FILTER (WHERE closure.audit_passed IS FALSE) AS failed_audit_count
                 FROM projects AS project
                 LEFT JOIN closures AS closure ON closure.project_no = project.project_no
                 """
@@ -308,7 +323,7 @@ def dashboard(user: User):
         departments = connection.execute(
             text(
                 """
-                SELECT department.name, count(project.project_no) AS project_count,
+                SELECT department.id, department.name, count(project.project_no) AS project_count,
                        COALESCE(sum(project.budget), 0)::NUMERIC(12,2) AS total_budget
                 FROM departments AS department
                 LEFT JOIN projects AS project ON project.department_id = department.id
@@ -317,13 +332,23 @@ def dashboard(user: User):
                 """
             )
         ).mappings().all()
+        level_counts = connection.execute(
+            text("SELECT level, count(*) FROM projects GROUP BY level")
+        ).all()
     return {
         "project_count": summary["project_count"],
         "total_budget": str(summary["total_budget"]),
         "closed_count": summary["closed_count"],
         "pending_audit_count": summary["pending_audit_count"],
+        "audit_counts": {
+            "pending": summary["pending_audit_count"],
+            "pass": summary["passed_audit_count"],
+            "fail": summary["failed_audit_count"],
+        },
+        "level_counts": dict(level_counts),
         "departments": [
             {
+                "id": row["id"],
                 "name": row["name"],
                 "project_count": row["project_count"],
                 "total_budget": str(row["total_budget"]),

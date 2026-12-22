@@ -22,6 +22,7 @@ import Overview from "./Overview";
 import ProjectSearch from "./ProjectSearch";
 import { DepartmentCards, type DepartmentRow } from "./WorkspaceInsights";
 import { downloadCsv } from "./utils/exportCsv";
+import { useApiResource } from "./useApiResource";
 import {
   ArrowDownUp,
   ArrowUpRight,
@@ -49,6 +50,7 @@ import {
   auditLabel,
   fetchAllProjects,
   isClosedProject,
+  messageOf,
   money,
   send,
   type AuditStatus,
@@ -59,6 +61,7 @@ import {
   type Page,
   type Project,
   type Researcher,
+  type ResearcherWithStats,
   type User,
 } from "./api";
 
@@ -137,8 +140,6 @@ const auditTime = new Intl.DateTimeFormat("zh-CN", {
   minute: "2-digit",
   hourCycle: "h23",
 });
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : "请求失败，请稍后重试";
 
 function DialogFrame({
   title,
@@ -453,12 +454,18 @@ function ProjectForm({
   project,
   departments,
   researchers,
+  lookupLoading,
+  lookupError,
+  retryLookups,
   onClose,
   onSaved,
 }: {
   project: Project | null;
   departments: Department[];
   researchers: Researcher[];
+  lookupLoading: boolean;
+  lookupError: string;
+  retryLookups: () => void;
   onClose: () => void;
   onSaved: (project: Project) => void;
 }) {
@@ -489,6 +496,7 @@ function ProjectForm({
     setDraft((previous) => ({ ...previous, [key]: value }));
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (lookupLoading || lookupError) return;
     setBusy(true);
     setError("");
     try {
@@ -539,7 +547,7 @@ function ProjectForm({
                 value={draft.department_id}
                 onChange={(e) => update("department_id", e.target.value)}
               >
-                <option value="">请选择部门</option>
+                <option value="">{lookupLoading ? "正在加载部门…" : "请选择部门"}</option>
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}
@@ -553,7 +561,7 @@ function ProjectForm({
                 value={draft.leader_id}
                 onChange={(e) => update("leader_id", e.target.value)}
               >
-                <option value="">请选择负责人</option>
+                <option value="">{lookupLoading ? "正在加载人员…" : "请选择负责人"}</option>
                 {researchers.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.name}（{r.employee_no} ·{" "}
@@ -653,13 +661,19 @@ function ProjectForm({
               />
             </Field>
           </div>
+          {lookupError && (
+            <ErrorNotice>
+              {lookupError}
+              <button type="button" className="overview-link" onClick={retryLookups}>重试</button>
+            </ErrorNotice>
+          )}
           {error && <ErrorNotice>{error}</ErrorNotice>}
         </div>
         <div className="modal-actions">
           <Dialog.Close asChild>
             <Button type="button" variant="secondary">取消</Button>
           </Dialog.Close>
-          <Button disabled={busy}>{busy ? "保存中…" : "保存项目"}</Button>
+          <Button disabled={busy || lookupLoading || Boolean(lookupError)}>{busy ? "保存中…" : "保存项目"}</Button>
         </div>
       </form>
     </Modal>
@@ -1086,8 +1100,8 @@ function Directory({
   kind,
   departments,
   researchers,
-  allProjects,
   dashboard,
+  loading,
   admin,
   reload,
   notify,
@@ -1096,14 +1110,14 @@ function Directory({
 }: {
   kind: "departments" | "researchers";
   departments: Department[];
-  researchers: Researcher[];
-  allProjects: Project[];
+  researchers: ResearcherWithStats[];
   dashboard: Dashboard | null;
+  loading: boolean;
   admin: boolean;
   reload: () => void;
   notify: (message: string, tone?: ToastTone) => void;
   onViewDepartmentProjects?: (departmentId: string) => void;
-  onViewLeaderProjects?: (leaderId: string) => void;
+  onViewLeaderProjects?: (researcher: Researcher) => void;
 }) {
   const isDepartment = kind === "departments";
   const [queries, setQueries] = useState({ departments: "", researchers: "" });
@@ -1148,17 +1162,6 @@ function Directory({
     });
   }, [departments, dashboard, query, deptSort]);
 
-  const researcherMetrics = useMemo(() => {
-    const map = new Map<number, { count: number; budget: number }>();
-    for (const p of allProjects) {
-      const current = map.get(p.leader_id) ?? { count: 0, budget: 0 };
-      current.count += 1;
-      current.budget += Number(p.budget || 0);
-      map.set(p.leader_id, current);
-    }
-    return map;
-  }, [allProjects]);
-
   const researcherRows = useMemo(() => {
     const filtered = researchers
       .filter(
@@ -1167,10 +1170,11 @@ function Directory({
           (researcherTitle === "全部" || item.title?.trim() === researcherTitle) &&
           matches(item.name, item.employee_no, item.title, departmentNames.get(item.department_id)),
       )
-      .map((researcher) => {
-        const stat = researcherMetrics.get(researcher.id) ?? { count: 0, budget: 0 };
-        return { researcher, projectCount: stat.count, totalBudget: stat.budget };
-      });
+      .map((researcher) => ({
+        researcher,
+        projectCount: researcher.project_count,
+        totalBudget: Number(researcher.total_budget),
+      }));
     if (researcherSort === "projects_desc") {
       return [...filtered].sort((a, b) => b.projectCount - a.projectCount || b.totalBudget - a.totalBudget);
     }
@@ -1178,7 +1182,7 @@ function Directory({
       return [...filtered].sort((a, b) => b.totalBudget - a.totalBudget || b.projectCount - a.projectCount);
     }
     return filtered;
-  }, [researchers, researcherDepartment, researcherTitle, query, departmentNames, researcherMetrics, researcherSort]);
+  }, [researchers, researcherDepartment, researcherTitle, query, departmentNames, researcherSort]);
 
   const visibleCount = isDepartment ? departmentRows.length : researcherRows.length;
   const hasFilter = query || (!isDepartment && (researcherDepartment || researcherTitle !== "全部"));
@@ -1342,7 +1346,9 @@ function Directory({
         </div>
       </div>
 
-      {isDepartment ? (
+      {loading ? (
+        <TableSkeleton rows={5} />
+      ) : isDepartment ? (
         <div className="departments-workspace">
           <div className="surface directory-bar">
             <div className="search-box directory-bar-search">
@@ -1606,7 +1612,7 @@ function Directory({
                           <button
                             type="button"
                             className="metric-drill-btn"
-                            onClick={() => onViewLeaderProjects(String(item.id))}
+                            onClick={() => onViewLeaderProjects(item)}
                             aria-label={`查看${item.name}主持的${projectCount}个项目`}
                           >
                             {projectCount} 项 <ArrowUpRight size={13} strokeWidth={2} aria-hidden="true" />
@@ -1753,23 +1759,13 @@ function Workspace({
   notify: (message: string, tone?: ToastTone) => void;
 }) {
   const navigate = useNavigate();
-  const [departments, setDepartments] = useState<Department[]>([]),
-    [researchers, setResearchers] = useState<Researcher[]>([]),
-    [allProjects, setAllProjects] = useState<Project[]>([]),
-    [directoryError, setDirectoryError] = useState("");
-  const [dashboard, setDashboard] = useState<Dashboard | null>(null),
-    [dashboardError, setDashboardError] = useState(""),
-    [dashboardLoading, setDashboardLoading] = useState(true);
-  const [projects, setProjects] = useState<Page>(emptyPage),
-    [projectLoading, setProjectLoading] = useState(false),
-    [projectError, setProjectError] = useState("");
   const [query, setQuery] = useState(""),
     [search, setSearch] = useState(""),
     [department, setDepartment] = useState(""),
     [level, setLevel] = useState(""),
     [audit, setAudit] = useState<AuditFilter>(""),
     [closureFilter, setClosureFilter] = useState<"" | "closed" | "open">(""),
-    [leaderId, setLeaderId] = useState(""),
+    [leader, setLeader] = useState<Researcher | null>(null),
     [sort, setSort] = useState("created_desc"),
     [page, setPage] = useState(1),
     [pageSize, setPageSize] = useState(10),
@@ -1777,7 +1773,9 @@ function Workspace({
   const [selected, setSelected] = useState<Project | null>(null),
     [form, setForm] = useState<"new" | "edit" | "closure" | null>(null),
     [highlightedNo, setHighlightedNo] = useState<string | null>(null),
-    [scrolled, setScrolled] = useState(false);
+    [scrolled, setScrolled] = useState(false),
+    [searchOpen, setSearchOpen] = useState(false),
+    [exporting, setExporting] = useState(false);
   const admin = user.role === "admin";
   const refresh = useCallback(() => setVersion((value) => value + 1), []);
   const openProject = useCallback((project: Project) => {
@@ -1803,135 +1801,81 @@ function Workspace({
     const timer = window.setTimeout(() => setHighlightedNo(null), 2600);
     return () => window.clearTimeout(timer);
   }, [highlightedNo]);
-  useEffect(() => {
-    const controller = new AbortController();
-    Promise.all([
-      api<Department[]>("/departments", { signal: controller.signal }),
-      api<Researcher[]>("/researchers", { signal: controller.signal }),
-      fetchAllProjects(controller.signal).catch(() => [] as Project[]),
-    ])
-      .then(([d, r, all]) => {
-        if (!controller.signal.aborted) {
-          setDepartments(d);
-          setResearchers(r);
-          setAllProjects(all);
-          setDirectoryError("");
-        }
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setDirectoryError(messageOf(e));
-      });
-    return () => controller.abort();
-  }, [version]);
-  useEffect(() => {
-    let current = true;
-    setDashboardLoading(true);
-    api<Dashboard>("/dashboard")
-      .then((data) => {
-        if (current) {
-          setDashboard(data);
-          setDashboardError("");
-        }
-      })
-      .catch((e) => {
-        if (current) setDashboardError(messageOf(e));
-      })
-      .finally(() => {
-        if (current) setDashboardLoading(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [version]);
-  const useClientProjectView = Boolean(closureFilter || leaderId);
-  useEffect(() => {
-    if (useClientProjectView) return;
-    let current = true;
-    setProjectLoading(true);
-    const params = new URLSearchParams({
-      page: String(page),
-      page_size: String(pageSize),
-      sort,
-    });
-    if (search) params.set("q", search);
-    if (department) params.set("department_id", department);
-    if (level) params.set("level", level);
-    if (audit) params.set("audit_status", audit);
-    api<Page>(`/projects?${params}`)
-      .then((data) => {
-        if (current) {
-          setProjects(data);
-          setProjectError("");
-        }
-      })
-      .catch((e) => {
-        if (current) setProjectError(messageOf(e));
-      })
-      .finally(() => {
-        if (current) setProjectLoading(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [useClientProjectView, search, department, level, audit, sort, page, pageSize, version]);
+  const editingProject = form === "new" || form === "edit";
+  const needsLookups = editingProject || searchOpen;
+  const departmentList = useApiResource<Department[]>(
+    screen !== "overview" || needsLookups ? "/departments" : null,
+    version,
+  );
+  const researcherOptions = useApiResource<Researcher[]>(
+    needsLookups && screen !== "researchers" ? "/researchers" : null,
+    version,
+  );
+  const researcherStats = useApiResource<ResearcherWithStats[]>(
+    screen === "researchers" ? "/researchers?include_project_stats=true" : null,
+    version,
+  );
+  const researcherList = screen === "researchers" ? researcherStats : researcherOptions;
+  const departments = departmentList.data ?? [];
+  const researchers = researcherList.data ?? [];
+  const lookupLoading = departmentList.loading || researcherList.loading;
+  const lookupError = departmentList.error || researcherList.error;
+  function retryLookups() {
+    if (departmentList.error) departmentList.retry();
+    if (researcherList.error) researcherList.retry();
+  }
+  const statistics = useApiResource<Dashboard>(
+    screen === "overview" || screen === "departments" ? "/dashboard" : null,
+    version,
+  );
+  const recentProjects = useApiResource<Page>(
+    screen === "overview" ? "/projects?sort=pending_first&page_size=5" : null,
+    version,
+  );
 
-  const filteredAllProjects = useMemo(() => {
-    const qLower = search.trim().toLowerCase();
-    const list = allProjects.filter((p) => {
-      if (qLower && !p.name.toLowerCase().includes(qLower) && !p.project_no.toLowerCase().includes(qLower)) {
-        return false;
-      }
-      if (department && String(p.department_id) !== department) return false;
-      if (level && p.level !== level) return false;
-      if (audit && (p.closure?.audit_status || "pending") !== audit) return false;
-      if (closureFilter === "closed" && !isClosedProject(p)) return false;
-      if (closureFilter === "open" && isClosedProject(p)) return false;
-      if (leaderId && String(p.leader_id) !== leaderId) return false;
-      return true;
-    });
-    if (sort === "project_no_desc") {
-      return [...list].sort((a, b) => b.project_no.localeCompare(a.project_no));
-    }
-    if (sort === "name_asc") {
-      return [...list].sort((a, b) => a.name.localeCompare(b.name, "zh-CN") || b.project_no.localeCompare(a.project_no));
-    }
-    if (sort === "budget_desc") {
-      return [...list].sort((a, b) => Number(b.budget) - Number(a.budget) || b.project_no.localeCompare(a.project_no));
-    }
-    return list;
-  }, [allProjects, search, department, level, audit, closureFilter, leaderId, sort]);
+  const filters = new URLSearchParams({ sort });
+  if (search) filters.set("q", search);
+  if (department) filters.set("department_id", department);
+  if (level) filters.set("level", level);
+  if (audit) filters.set("audit_status", audit);
+  if (closureFilter) filters.set("closure_status", closureFilter);
+  if (leader) filters.set("leader_id", String(leader.id));
+  const pageParams = new URLSearchParams(filters);
+  pageParams.set("page", String(page));
+  pageParams.set("page_size", String(pageSize));
+  const ledger = useApiResource<Page>(screen === "projects" ? `/projects?${pageParams}` : null, version);
+  const displayedProjects = ledger.data ?? emptyPage;
+  const lastPage = Math.max(1, Math.ceil(displayedProjects.total / pageSize));
+  useEffect(() => {
+    if (ledger.data && page > lastPage) setPage(lastPage);
+  }, [ledger.data, page, lastPage]);
 
-  const displayedProjects: Page = useMemo(() => {
-    if (!useClientProjectView) return projects;
-    const total = filteredAllProjects.length;
-    const safePage = Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
-    return {
-      items: filteredAllProjects.slice((safePage - 1) * pageSize, safePage * pageSize),
-      total,
-      page: safePage,
-      page_size: pageSize,
-    };
-  }, [useClientProjectView, projects, filteredAllProjects, page, pageSize]);
-
-  function exportProjectsCsv() {
-    const source = allProjects.length > 0 ? filteredAllProjects : displayedProjects.items;
-    downloadCsv(
-      "科研项目台账.csv",
-      ["项目编号", "项目名称", "所属部门", "负责人", "项目级别", "项目类型", "经费总额（万元）", "结题状态", "实际结束日期", "审计状态"],
-      source.map((p) => [
-        p.project_no,
-        p.name,
-        p.department_name,
-        p.leader_name,
-        p.level,
-        p.project_type,
-        Number(p.budget).toFixed(2),
-        isClosedProject(p) ? "已结题" : "进行中",
-        p.closure?.actual_end_date ? p.closure.actual_end_date.slice(0, 10) : "",
-        auditLabel[p.closure?.audit_status || "pending"],
-      ]),
-    );
-    notify(`已导出 ${source.length} 条科研项目台账`, "info");
+  async function exportProjectsCsv() {
+    setExporting(true);
+    try {
+      const source = await fetchAllProjects(filters);
+      downloadCsv(
+        "科研项目台账.csv",
+        ["项目编号", "项目名称", "所属部门", "负责人", "项目级别", "项目类型", "经费总额（万元）", "结题状态", "实际结束日期", "审计状态"],
+        source.map((p) => [
+          p.project_no,
+          p.name,
+          p.department_name,
+          p.leader_name,
+          p.level,
+          p.project_type,
+          Number(p.budget).toFixed(2),
+          isClosedProject(p) ? "已结题" : "进行中",
+          p.closure?.actual_end_date ? p.closure.actual_end_date.slice(0, 10) : "",
+          auditLabel[p.closure?.audit_status || "pending"],
+        ]),
+      );
+      notify(`已导出 ${source.length} 条科研项目台账`, "info");
+    } catch (error) {
+      notify(`导出失败：${messageOf(error)}`, "error");
+    } finally {
+      setExporting(false);
+    }
   }
   function changeScreen(next: Screen) {
     if (next !== screen) navigate(screenPaths[next]);
@@ -1944,7 +1888,7 @@ function Workspace({
     setLevel("");
     setAudit("");
     setClosureFilter("");
-    setLeaderId("");
+    setLeader(null);
     setPage(1);
   }
   function openDepartment(departmentId: string) {
@@ -1955,7 +1899,7 @@ function Workspace({
     setLevel("");
     setAudit("");
     setClosureFilter("");
-    setLeaderId("");
+    setLeader(null);
     setPage(1);
   }
   function openAudit(status: AuditStatus) {
@@ -1966,7 +1910,7 @@ function Workspace({
     setLevel("");
     setAudit(status);
     setClosureFilter("");
-    setLeaderId("");
+    setLeader(null);
     setPage(1);
   }
   function openClosedProjects() {
@@ -1977,7 +1921,7 @@ function Workspace({
     setLevel("");
     setAudit("");
     setClosureFilter("closed");
-    setLeaderId("");
+    setLeader(null);
     setPage(1);
   }
   function openLevel(nextLevel: string) {
@@ -1988,10 +1932,10 @@ function Workspace({
     setLevel(nextLevel);
     setAudit("");
     setClosureFilter("");
-    setLeaderId("");
+    setLeader(null);
     setPage(1);
   }
-  function openLeader(nextLeaderId: string) {
+  function openLeader(researcher: Researcher) {
     changeScreen("projects");
     setQuery("");
     setSearch("");
@@ -1999,7 +1943,7 @@ function Workspace({
     setLevel("");
     setAudit("");
     setClosureFilter("");
-    setLeaderId(nextLeaderId);
+    setLeader(researcher);
     setPage(1);
   }
   function saved(project: Project) {
@@ -2016,7 +1960,7 @@ function Workspace({
     }
     refresh();
   }
-  const hasActiveLedgerFilter = Boolean(search || department || level || audit || closureFilter || leaderId);
+  const hasActiveLedgerFilter = Boolean(search || department || level || audit || closureFilter || leader);
   const navOptions: SegmentedOption<Screen>[] = useMemo(
     () => [
       { value: "overview", label: "科研总览", icon: <LayoutDashboard size={15} strokeWidth={1.85} aria-hidden="true" /> },
@@ -2061,7 +2005,12 @@ function Workspace({
               researchers={researchers}
               onSelectProject={openProject}
               onSelectDepartment={openDepartment}
-              onSelectResearcher={(researcher) => openLeader(String(researcher.id))}
+              onSelectResearcher={openLeader}
+              open={searchOpen}
+              onOpenChange={setSearchOpen}
+              lookupLoading={lookupLoading}
+              lookupError={lookupError}
+              retryLookups={retryLookups}
             />
             <div className="nav-user">
               <div
@@ -2090,17 +2039,26 @@ function Workspace({
       </div>
       <main className="main-content">
         <div className="page-content">
-          {directoryError && (
-            <ErrorNotice>基础资料加载失败：{directoryError}</ErrorNotice>
+          {screen !== "overview" && (departmentList.error || researcherStats.error || statistics.error) && (
+            <ErrorNotice>
+              {departmentList.error || researcherStats.error || statistics.error}
+              <button
+                type="button"
+                className="overview-link"
+                onClick={() => {
+                  retryLookups();
+                  if (statistics.error) statistics.retry();
+                }}
+              >
+                重试
+              </button>
+            </ErrorNotice>
           )}
           <div className="screen-stage" key={screen}>
           {screen === "overview" && (
             <Overview
-              data={dashboard}
-              departments={departments}
-              allProjects={allProjects}
-              loading={dashboardLoading}
-              error={dashboardError}
+              statistics={statistics}
+              recentProjects={recentProjects}
               openProjects={openAllProjects}
               openProject={openProject}
               onAuditSelect={openAudit}
@@ -2108,7 +2066,6 @@ function Workspace({
               onDepartmentSelect={openDepartment}
               onLevelSelect={openLevel}
               onNewProject={admin ? () => setForm("new") : undefined}
-              revision={version}
             />
           )}
           {screen === "projects" && (
@@ -2123,10 +2080,10 @@ function Workspace({
                     type="button"
                     variant="secondary"
                     size="sm"
-                    disabled={displayedProjects.total === 0}
+                    disabled={displayedProjects.total === 0 || exporting}
                     onClick={exportProjectsCsv}
                   >
-                    <Download size={14} strokeWidth={1.9} /> 导出 CSV
+                    <Download size={14} strokeWidth={1.9} /> {exporting ? "导出中…" : "导出 CSV"}
                   </Button>
                   {admin && (
                     <Button size="sm" onClick={() => setForm("new")}>
@@ -2284,16 +2241,16 @@ function Workspace({
                           <X size={12} strokeWidth={2.2} aria-hidden="true" />
                         </button>
                       )}
-                      {leaderId && (
+                      {leader && (
                         <button
                           type="button"
                           className="filter-chip"
                           onClick={() => {
-                            setLeaderId("");
+                            setLeader(null);
                             setPage(1);
                           }}
                         >
-                          <span>负责人：{researchers.find((x) => String(x.id) === leaderId)?.name || leaderId}</span>
+                          <span>负责人：{leader.name}</span>
                           <X size={12} strokeWidth={2.2} aria-hidden="true" />
                         </button>
                       )}
@@ -2333,7 +2290,7 @@ function Workspace({
                           setLevel("");
                           setAudit("");
                           setClosureFilter("");
-                          setLeaderId("");
+                          setLeader(null);
                           setPage(1);
                         }}
                       >
@@ -2342,12 +2299,14 @@ function Workspace({
                     </div>
                   )}
                 </div>
-                {projectError && (
+                {ledger.error ? (
                   <div className="ledger-error">
-                    <ErrorNotice>{projectError}</ErrorNotice>
+                    <ErrorNotice>
+                      {ledger.error}
+                      <button type="button" className="overview-link" onClick={ledger.retry}>重试</button>
+                    </ErrorNotice>
                   </div>
-                )}
-                {!useClientProjectView && projectLoading ? (
+                ) : ledger.loading ? (
                   <TableSkeleton rows={6} />
                 ) : displayedProjects.items.length ? (
                   <ProjectTable
@@ -2382,9 +2341,9 @@ function Workspace({
             <Directory
               kind={screen}
               departments={departments}
-              researchers={researchers}
-              allProjects={allProjects}
-              dashboard={dashboard}
+              researchers={researcherStats.data ?? []}
+              dashboard={statistics.data}
+              loading={departmentList.loading || researcherStats.loading || statistics.loading}
               admin={admin}
               reload={refresh}
               notify={notify}
@@ -2426,6 +2385,9 @@ function Workspace({
           project={form === "edit" ? selected : null}
           departments={departments}
           researchers={researchers}
+          lookupLoading={lookupLoading}
+          lookupError={lookupError}
+          retryLookups={retryLookups}
           onClose={() => setForm(null)}
           onSaved={saved}
         />

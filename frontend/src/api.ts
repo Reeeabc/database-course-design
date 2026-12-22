@@ -13,6 +13,7 @@ export type Researcher = {
   department_id: number;
   title: string | null;
 };
+export type ResearcherWithStats = Researcher & { project_count: number; total_budget: string };
 export type AuditStatus = "pending" | "pass" | "fail";
 export type Closure = {
   actual_end_date: string | null;
@@ -51,7 +52,9 @@ export type Dashboard = {
   total_budget: string;
   closed_count: number;
   pending_audit_count: number;
-  departments: { name: string; project_count: number; total_budget: string }[];
+  audit_counts: Record<AuditStatus, number>;
+  level_counts: Record<string, number>;
+  departments: { id: number; name: string; project_count: number; total_budget: string }[];
 };
 export type History = {
   id: number;
@@ -126,6 +129,8 @@ export const send = (method: string, data?: unknown): RequestInit => ({
   method,
   ...(data === undefined ? {} : { body: JSON.stringify(data) }),
 });
+export const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : "请求失败，请稍后重试";
 export const money = (value: string | number | null | undefined) =>
   new Intl.NumberFormat("zh-CN", {
     minimumFractionDigits: 2,
@@ -140,14 +145,17 @@ export const auditLabel: Record<AuditStatus, string> = {
 export const isClosedProject = (project: Project) =>
   Boolean(project.closure?.actual_end_date);
 
-export async function fetchAllProjects(signal?: AbortSignal): Promise<Project[]> {
-  const first = await api<Page>("/projects?page=1&page_size=100&sort=created_desc", { signal });
-  if (first.total <= first.items.length) return first.items;
-  const totalPages = Math.ceil(first.total / 100);
-  const pages = await Promise.all(
-    Array.from({ length: totalPages - 1 }, (_, index) =>
-      api<Page>(`/projects?page=${index + 2}&page_size=100&sort=created_desc`, { signal }),
-    ),
-  );
-  return [first, ...pages].flatMap((page) => page.items);
+export async function fetchAllProjects(filters: URLSearchParams): Promise<Project[]> {
+  const params = new URLSearchParams(filters);
+  const pageSize = 100;
+  params.set("page_size", String(pageSize));
+  params.set("page", "1");
+  const first = await api<Page>(`/projects?${params}`);
+  const items = [...first.items];
+  for (let page = 2; page <= Math.ceil(first.total / pageSize); page++) {
+    params.set("page", String(page));
+    const next = await api<Page>(`/projects?${params}`);
+    items.push(...next.items);
+  }
+  return items;
 }

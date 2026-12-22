@@ -17,14 +17,23 @@ export default function ProjectSearch({
   onSelectProject,
   onSelectDepartment,
   onSelectResearcher,
+  open,
+  onOpenChange,
+  lookupLoading,
+  lookupError,
+  retryLookups,
 }: {
   departments: Department[];
   researchers: Researcher[];
   onSelectProject: (project: Project) => void;
   onSelectDepartment: (departmentId: string) => void;
   onSelectResearcher: (researcher: Researcher) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  lookupLoading: boolean;
+  lookupError: string;
+  retryLookups: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const selecting = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const shortcut = /Mac|iPhone|iPad/i.test(navigator.platform) ? "⌘K" : "Ctrl K";
@@ -39,15 +48,15 @@ export default function ProjectSearch({
       }
       if (document.querySelector('[role="dialog"]')) return;
       event.preventDefault();
-      setOpen(true);
+      onOpenChange(true);
     }
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [open]);
+  }, [open, onOpenChange]);
 
   function execute(item: CommandItem) {
     selecting.current = item.kind === "project";
-    setOpen(false);
+    onOpenChange(false);
     if (item.kind === "project") {
       onSelectProject(item.project);
     } else if (item.kind === "department") {
@@ -58,7 +67,7 @@ export default function ProjectSearch({
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Trigger asChild>
         <button
           type="button"
@@ -91,6 +100,9 @@ export default function ProjectSearch({
             input={input}
             departments={departments}
             researchers={researchers}
+            lookupLoading={lookupLoading}
+            lookupError={lookupError}
+            retryLookups={retryLookups}
             onExecute={execute}
           />
         </Dialog.Content>
@@ -104,11 +116,17 @@ function SearchPanel({
   departments,
   researchers,
   onExecute,
+  lookupLoading,
+  lookupError,
+  retryLookups,
 }: {
   input: RefObject<HTMLInputElement | null>;
   departments: Department[];
   researchers: Researcher[];
   onExecute: (item: CommandItem) => void;
+  lookupLoading: boolean;
+  lookupError: string;
+  retryLookups: () => void;
 }) {
   const listId = useId();
   const [keyword, setKeyword] = useState("");
@@ -234,7 +252,7 @@ function SearchPanel({
           </button>
         </Dialog.Close>
       </div>
-      <div className="project-search-results" aria-busy={!result}>
+      <div className="project-search-results" aria-busy={!result || Boolean(query && lookupLoading)}>
         <div id={listId} role="listbox" aria-label="全局搜索结果">
           {matchedProjects.length > 0 && (
             <>
@@ -354,7 +372,15 @@ function SearchPanel({
         </div>
         {allItems.length === 0 && (
           <div className="project-search-message" role="status">
-            {!result ? "正在检索…" : (result.error ?? (query ? "未找到匹配的项目、部门或人员" : "暂无项目"))}
+            {!result || (query && lookupLoading)
+              ? "正在检索…"
+              : (result.error ?? (query ? (lookupError ? "未找到匹配的项目" : "未找到匹配的项目、部门或人员") : "暂无项目"))}
+          </div>
+        )}
+        {query && lookupError && (
+          <div className="project-search-message" role="status">
+            部门或人员加载失败：{lookupError}
+            <button type="button" className="overview-link" onClick={retryLookups}>重试</button>
           </div>
         )}
       </div>

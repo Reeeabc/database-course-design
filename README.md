@@ -46,6 +46,12 @@
 
 只有执行完脚本并创建用户后，API 才能使用最小权限应用账号连接。不要在仓库、报告截图或命令历史中记录账号密码。具体参数以各 SQL 脚本和 API 的帮助输出为准。
 
+## 页面数据接口
+
+- 科研总览从 `GET /api/dashboard` 读取审计和项目级别统计，发起 `GET /api/projects?sort=pending_first&page_size=5` 显示待审优先、按录入时间倒序的项目。
+- 项目台账使用 `GET /api/projects` 分页，可通过 `closure_status=closed|open` 和 `leader_id` 筛选。导出沿用筛选条件，点击后获取全部匹配页。
+- 科研人员页面使用 `GET /api/researchers?include_project_stats=true` 同时读取人员名录、主持项目数和经费合计。编辑表单和全局搜索可使用默认的名录接口。
+
 ## 云服务器部署
 
 使用 Docker Compose 运行 PostgreSQL 18、API 和 Caddy。部署到新服务器时：

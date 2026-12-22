@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import {
   ArrowUpRight,
   BadgeCheck,
@@ -10,17 +10,16 @@ import {
   Plus,
 } from "lucide-react";
 import {
-  api,
   auditLabel,
   isClosedProject,
   money,
   type AuditStatus,
   type Dashboard,
-  type Department,
   type Page,
   type Project,
 } from "./api";
 import { Button, Empty, ErrorNotice, Skeleton, Status, TableSkeleton } from "./components/ui/primitives";
+import { type ApiResource } from "./useApiResource";
 import "./overview.css";
 
 const Chart = lazy(() => import("./Chart"));
@@ -37,14 +36,11 @@ const donutRadius = 52;
 const ringWidth = 10;
 const circumference = 2 * Math.PI * donutRadius;
 
-type AuditCounts = Partial<Record<AuditStatus, number | null>>;
+type AuditCounts = Partial<Record<AuditStatus, number>>;
 
 type OverviewProps = {
-  data: Dashboard | null;
-  departments: Department[];
-  allProjects: Project[];
-  loading: boolean;
-  error: string;
+  statistics: ApiResource<Dashboard>;
+  recentProjects: ApiResource<Page>;
   openProjects: () => void;
   openProject: (project: Project) => void;
   onAuditSelect: (status: AuditStatus) => void;
@@ -52,7 +48,6 @@ type OverviewProps = {
   onDepartmentSelect: (departmentId: string) => void;
   onLevelSelect: (level: string) => void;
   onNewProject?: () => void;
-  revision: number;
 };
 
 function ratio(part: number, total: number) {
@@ -130,45 +125,25 @@ function AuditRing({
 }
 
 function AuditOverview({
-  counts,
   data,
-  allProjects,
-  retry,
+  loading,
   onAuditSelect,
   onLevelSelect,
 }: {
-  counts: AuditCounts;
   data: Dashboard | null;
-  allProjects: Project[];
-  retry: () => void;
+  loading: boolean;
   onAuditSelect: (status: AuditStatus) => void;
   onLevelSelect: (level: string) => void;
 }) {
   const [hovered, setHovered] = useState<AuditStatus | null>(null);
-  const { pass, pending, fail } = counts;
-  const total = typeof pass === "number" && typeof pending === "number" && typeof fail === "number"
-    ? pass + pending + fail
-    : null;
-  const percentageTotal = total ?? data?.project_count ?? 0;
-  const displayTotal = total ?? data?.project_count;
-  const auditLoading = auditOrder.some((status) => counts[status] === undefined);
-  const auditFailed = auditOrder.some((status) => counts[status] === null);
-
-  const focusedCount = hovered ? counts[hovered] : displayTotal;
+  const counts: AuditCounts = data?.audit_counts ?? {};
+  const total = data?.project_count ?? null;
+  const focusedCount = hovered ? counts[hovered] : total;
   const centerLabel = hovered ? auditLabel[hovered] : "项目总数";
-
-  const levelBreakdown = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const p of allProjects) {
-      map.set(p.level, (map.get(p.level) ?? 0) + 1);
-    }
-    const baseTotal = allProjects.length;
-    return levelMeta.map((item) => {
-      const count = map.get(item.name) ?? 0;
-      const pct = baseTotal > 0 ? (count / baseTotal) * 100 : 0;
-      return { ...item, count, pct };
-    });
-  }, [allProjects]);
+  const levelBreakdown = levelMeta.map((item) => {
+    const count = data?.level_counts[item.name] ?? 0;
+    return { ...item, count, pct: total ? (count / total) * 100 : 0 };
+  });
 
   return (
     <section className="surface overview-panel overview-audit">
@@ -176,7 +151,7 @@ function AuditOverview({
         <h2>审计状态分布</h2>
         <span className="overview-hint">点击筛选台账</span>
       </div>
-      <div className="overview-audit-body" aria-busy={auditLoading}>
+      <div className="overview-audit-body" aria-busy={loading}>
         <div className="overview-donut">
           <AuditRing counts={counts} total={total} activeStatus={hovered} />
           <div className="overview-donut-center">
@@ -204,7 +179,7 @@ function AuditOverview({
                   <span className="overview-audit-dot" style={{ backgroundColor: auditColors[status] }} aria-hidden="true" />
                   <span className="overview-audit-label">{auditLabel[status]}</span>
                   <strong>{typeof count === "number" ? `${wholeNumber.format(count)} 项` : "—"}</strong>
-                  <span className="overview-audit-share">{typeof count === "number" ? percentage(count, percentageTotal) : "—"}</span>
+                  <span className="overview-audit-share">{typeof count === "number" ? percentage(count, total ?? 0) : "—"}</span>
                   <ChevronRight className="overview-audit-chevron" size={14} aria-hidden="true" />
                 </button>
               </li>
@@ -212,12 +187,6 @@ function AuditOverview({
           })}
         </ul>
       </div>
-      {auditFailed && (
-        <div className="overview-audit-error">
-          <p role="status">部分审计状态暂时无法加载</p>
-          <button type="button" className="overview-link" onClick={retry}>重试</button>
-        </div>
-      )}
       <div className="overview-levels" aria-label="项目级别分布">
         <div className="overview-levels-head">
           <span className="overview-levels-title">
@@ -259,11 +228,8 @@ function AuditOverview({
 }
 
 export default function Overview({
-  data,
-  departments,
-  allProjects,
-  loading,
-  error,
+  statistics,
+  recentProjects,
   openProjects,
   openProject,
   onAuditSelect,
@@ -271,77 +237,17 @@ export default function Overview({
   onDepartmentSelect,
   onLevelSelect,
   onNewProject,
-  revision,
 }: OverviewProps) {
-  const [recent, setRecent] = useState<Project[]>([]);
-  const [recentLoading, setRecentLoading] = useState(true);
-  const [recentError, setRecentError] = useState("");
-  const [auditCounts, setAuditCounts] = useState<AuditCounts>({});
-  const [retry, setRetry] = useState(0);
-
-  useEffect(() => {
-    const request = new AbortController();
-    const options = { signal: request.signal };
-    setRecentLoading(true);
-    setRecentError("");
-    setRecent([]);
-    setAuditCounts({});
-
-    async function loadRecent() {
-      try {
-        const pending = await api<Page>(
-          "/projects?audit_status=pending&sort=created_desc&page=1&page_size=5",
-          options,
-        );
-        if (request.signal.aborted) return;
-        setAuditCounts((value) => ({ ...value, pending: pending.total }));
-        setRecent(pending.items);
-        if (pending.items.length < 5) {
-          try {
-            const latest = await api<Page>("/projects?sort=created_desc&page=1&page_size=5", options);
-            if (request.signal.aborted) return;
-            const seen = new Set(pending.items.map((project) => project.project_no));
-            setRecent([...pending.items, ...latest.items.filter((project) => !seen.has(project.project_no))].slice(0, 5));
-          } catch (err) {
-            if (!request.signal.aborted) {
-              setRecentError(`补充最近项目失败：${err instanceof Error ? err.message : "请重试"}`);
-            }
-          }
-        }
-      } catch (err) {
-        if (!request.signal.aborted) {
-          setAuditCounts((value) => ({ ...value, pending: null }));
-          setRecentError(err instanceof Error ? err.message : "加载失败，请重试");
-        }
-      } finally {
-        if (!request.signal.aborted) setRecentLoading(false);
-      }
-    }
-
-    async function loadAuditCount(status: "pass" | "fail") {
-      try {
-        const result = await api<Page>(`/projects?audit_status=${status}&page_size=1`, options);
-        if (!request.signal.aborted) setAuditCounts((value) => ({ ...value, [status]: result.total }));
-      } catch {
-        if (!request.signal.aborted) setAuditCounts((value) => ({ ...value, [status]: null }));
-      }
-    }
-
-    void loadRecent();
-    void loadAuditCount("pass");
-    void loadAuditCount("fail");
-    return () => request.abort();
-  }, [revision, retry]);
-
-  const retryOverview = () => setRetry((value) => value + 1);
-  const summary = loading ? null : data;
+  const { data: summary, loading, error, retry } = statistics;
+  const recent = recentProjects.data?.items ?? [];
+  const { loading: recentLoading, error: recentError } = recentProjects;
   const count = summary?.project_count ?? 0;
   const departmentCount = summary?.departments.length ?? 0;
   const activeDepartments = summary?.departments.filter((item) => item.project_count > 0).length ?? 0;
   const closedRate = summary ? ratio(summary.closed_count, count) : null;
 
   function handleDepartmentBarClick(departmentName: string) {
-    const matched = departments.find((item) => item.name === departmentName);
+    const matched = summary?.departments.find((item) => item.name === departmentName);
     if (matched) onDepartmentSelect(String(matched.id));
   }
 
@@ -404,7 +310,12 @@ export default function Overview({
         )}
       </div>
 
-      {error && <ErrorNotice>{error}</ErrorNotice>}
+      {error && (
+        <div className="overview-recent-error">
+          <ErrorNotice>{error}</ErrorNotice>
+          <button type="button" className="overview-link" onClick={retry}>重试</button>
+        </div>
+      )}
 
       <div className="overview-kpis" aria-busy={loading}>
         {cards.map((card) => {
@@ -468,7 +379,7 @@ export default function Overview({
           <div className="overview-panel-head">
             <h2>各部门经费与项目分布</h2>
             <div className="overview-panel-meta">
-              {departments.length > 0 && <span className="overview-hint">点击柱条筛选部门</span>}
+              {summary && summary.departments.length > 0 && <span className="overview-hint">点击柱条筛选部门</span>}
               <span className="overview-unit">单位：万元</span>
             </div>
           </div>
@@ -482,7 +393,7 @@ export default function Overview({
             <Suspense fallback={<div className="overview-chart-skeleton"><Skeleton width="100%" height={268} radius={10} /></div>}>
               <Chart
                 data={summary.departments}
-                onSelectDepartment={departments.length > 0 ? handleDepartmentBarClick : undefined}
+                onSelectDepartment={handleDepartmentBarClick}
               />
             </Suspense>
           ) : (
@@ -491,10 +402,8 @@ export default function Overview({
         </section>
 
         <AuditOverview
-          counts={{ ...auditCounts, pending: auditCounts.pending ?? summary?.pending_audit_count ?? auditCounts.pending }}
           data={summary}
-          allProjects={allProjects}
-          retry={retryOverview}
+          loading={loading}
           onAuditSelect={onAuditSelect}
           onLevelSelect={onLevelSelect}
         />
@@ -510,7 +419,7 @@ export default function Overview({
         {recentError && (
           <div className="overview-recent-error">
             <ErrorNotice>{recentError}</ErrorNotice>
-            <button type="button" className="overview-link" onClick={retryOverview}>重试</button>
+            <button type="button" className="overview-link" onClick={recentProjects.retry}>重试</button>
           </div>
         )}
         {recent.length ? (
