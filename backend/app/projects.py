@@ -180,9 +180,9 @@ def list_projects(
         )
         params["audit_status"] = audit_status
     if closure_status == "closed":
-        filters.append("closure.actual_end_date IS NOT NULL")
+        filters.append("closure.actual_end_date IS NOT NULL AND closure.audit_passed IS NOT FALSE")
     elif closure_status == "open":
-        filters.append("closure.actual_end_date IS NULL")
+        filters.append("(closure.actual_end_date IS NULL OR closure.audit_passed IS FALSE)")
     if leader_id is not None:
         filters.append("project.leader_id = :leader_id")
         params["leader_id"] = leader_id

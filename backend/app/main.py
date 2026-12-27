@@ -311,7 +311,10 @@ def dashboard(user: User):
                 """
                 SELECT count(*) AS project_count,
                        COALESCE(sum(project.budget), 0)::NUMERIC(12,2) AS total_budget,
-                       count(*) FILTER (WHERE closure.actual_end_date IS NOT NULL) AS closed_count,
+                       count(*) FILTER (
+                           WHERE closure.actual_end_date IS NOT NULL
+                             AND closure.audit_passed IS NOT FALSE
+                       ) AS closed_count,
                        count(*) FILTER (WHERE closure.audit_passed IS NULL) AS pending_audit_count,
                        count(*) FILTER (WHERE closure.audit_passed IS TRUE) AS passed_audit_count,
                        count(*) FILTER (WHERE closure.audit_passed IS FALSE) AS failed_audit_count

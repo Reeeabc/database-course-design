@@ -145,7 +145,8 @@ export const auditLabel: Record<AuditStatus, string> = {
 };
 
 export const isClosedProject = (project: Project) =>
-  Boolean(project.closure?.actual_end_date);
+  Boolean(project.closure?.actual_end_date) &&
+  project.closure?.audit_status !== "fail";
 
 export async function fetchAllProjects(filters: URLSearchParams): Promise<Project[]> {
   const params = new URLSearchParams(filters);
