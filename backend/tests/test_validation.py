@@ -5,6 +5,7 @@ from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 with patch.dict(
@@ -116,3 +117,35 @@ class ValidationTests(TestCase):
 
         self.assertEqual(exc.status_code, 422)
         self.assertEqual(exc.detail, "实际结束日期不能早于项目开始日期")
+
+    def test_closure_pass_requires_actual_end_date(self):
+        with self.assertRaises(ValidationError) as error:
+            ClosureInput(audit_status="pass", actual_end_date=None)
+
+        self.assertIn("经费审计通过时必须填写实际结束日期", str(error.exception))
+
+    def test_closure_fail_forbids_actual_end_date_and_grade(self):
+        with self.assertRaises(ValidationError) as error:
+            ClosureInput(audit_status="fail", actual_end_date=date(2026, 3, 1))
+        self.assertIn("经费审计未通过时，实际结束日期与结题评价必须为空", str(error.exception))
+
+        with self.assertRaises(ValidationError) as error:
+            ClosureInput(audit_status="fail", grade="优")
+        self.assertIn("经费审计未通过时，实际结束日期与结题评价必须为空", str(error.exception))
+
+        valid = ClosureInput(audit_status="fail", evaluation="经费明细缺失，请补充后重审")
+        self.assertEqual(valid.audit_status, "fail")
+        self.assertIsNone(valid.actual_end_date)
+        self.assertIsNone(valid.grade)
+
+    def test_closure_grade_requires_actual_end_date(self):
+        with self.assertRaises(ValidationError) as error:
+            ClosureInput(audit_status="pending", actual_end_date=None, grade="良")
+
+        self.assertIn("未填写实际结束日期时不能评定结题评价", str(error.exception))
+
+    def test_closure_rejects_all_empty_payload(self):
+        with self.assertRaises(ValidationError) as error:
+            ClosureInput()
+
+        self.assertIn("请至少填写一项结题或审计信息", str(error.exception))

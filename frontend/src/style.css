@@ -1819,6 +1819,27 @@ a:hover { text-decoration: underline; }
 }
 .datepicker-foot-btn:hover:not(:disabled) { background: var(--brand-soft); }
 .datepicker-foot-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.datepicker-field input:disabled,
+.field select:disabled {
+  background: var(--subtle);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.datepicker-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.form-hint {
+  grid-column: 1 / -1;
+  margin: -4px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #9a3412;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
 .datepicker-foot-muted { color: var(--muted); font-weight: 500; }
 .datepicker-foot-muted:hover { background: var(--subtle); color: var(--text); }
 

@@ -66,6 +66,7 @@ export function DatePicker({
   value,
   onChange,
   required = false,
+  disabled = false,
   placeholder = "选择日期",
   ariaLabel,
   min,
@@ -74,6 +75,7 @@ export function DatePicker({
   value: string;
   onChange: (next: string) => void;
   required?: boolean;
+  disabled?: boolean;
   placeholder?: string;
   ariaLabel?: string;
   min?: string;
@@ -87,6 +89,10 @@ export function DatePicker({
   const [viewYear, setViewYear] = useState(parsed?.year ?? now.getFullYear());
   const [viewMonth, setViewMonth] = useState(parsed?.month ?? now.getMonth() + 1);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+
+  useEffect(() => {
+    if (disabled && open) setOpen(false);
+  }, [disabled, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -124,6 +130,10 @@ export function DatePicker({
       popover.hidePopover();
     };
   }, [open]);
+
+  useEffect(() => {
+    if (disabled && open) setOpen(false);
+  }, [disabled, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -165,6 +175,7 @@ export function DatePicker({
       <input
         type="date"
         required={required}
+        disabled={disabled}
         min={min}
         max={max}
         aria-label={ariaLabel}
@@ -182,16 +193,19 @@ export function DatePicker({
         autoComplete="off"
         spellCheck={false}
         required={required}
+        disabled={disabled}
         pattern="\d{4}-\d{2}-\d{2}"
         title="请输入 YYYY-MM-DD 格式日期，或点击右侧图标选择"
         aria-label={ariaLabel}
         placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        onFocus={() => setOpen(true)}
+        onFocus={() => {
+          if (!disabled) setOpen(true);
+        }}
       />
       <div className="datepicker-controls">
-        {!required && value && (
+        {!required && !disabled && value && (
           <button
             type="button"
             className="datepicker-icon-btn"
@@ -206,10 +220,13 @@ export function DatePicker({
         )}
         <button
           type="button"
+          disabled={disabled}
           className={`datepicker-icon-btn ${open ? "datepicker-icon-active" : ""}`}
           aria-label="打开日历选择日期"
           aria-expanded={open}
-          onClick={() => setOpen((prev) => !prev)}
+          onClick={() => {
+            if (!disabled) setOpen((prev) => !prev);
+          }}
         >
           <CalendarDays size={15} strokeWidth={1.85} />
         </button>

@@ -76,6 +76,25 @@ class ClosureInput(InputModel):
         _validate_web_url(value, "report_url")
         return value
 
+    @model_validator(mode="after")
+    def validate_closure_rules(self):
+        if self.audit_status == "pass" and self.actual_end_date is None:
+            raise ValueError("经费审计通过时必须填写实际结束日期")
+        if self.audit_status == "fail" and (self.actual_end_date is not None or self.grade is not None):
+            raise ValueError("经费审计未通过时，实际结束日期与结题评价必须为空")
+        if self.actual_end_date is None and self.grade is not None:
+            raise ValueError("未填写实际结束日期时不能评定结题评价")
+        if (
+            self.actual_end_date is None
+            and self.audit_status == "pending"
+            and self.grade is None
+            and not self.completion_summary
+            and not self.evaluation
+            and not self.report_url
+        ):
+            raise ValueError("请至少填写一项结题或审计信息")
+        return self
+
 
 def _validate_web_url(value: str, field_name: str) -> None:
     if value and not value.startswith(("https://", "http://")):

@@ -114,9 +114,18 @@ export async function api<T>(
               .filter(Boolean),
           ),
         ];
-        message = fields.length
-          ? `请检查${fields.join("、")}是否符合要求`
-          : "提交的数据不符合要求，请检查填写内容";
+        const customMessages = data.detail
+          .map((item: { msg?: string }) =>
+            typeof item.msg === "string" && item.msg.startsWith("Value error, ")
+              ? item.msg.slice("Value error, ".length)
+              : "",
+          )
+          .filter((text: string) => /[\u4e00-\u9fff]/.test(text));
+        message = customMessages.length
+          ? customMessages[0]
+          : fields.length
+            ? `请检查${fields.join("、")}是否符合要求`
+            : "提交的数据不符合要求，请检查填写内容";
       }
     } catch {
       /* use status */

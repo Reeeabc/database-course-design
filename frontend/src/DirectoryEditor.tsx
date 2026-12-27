@@ -80,6 +80,7 @@ export default function DirectoryEditor({
             <Field label={isDepartment ? "部门名称" : "姓名"} required>
               <Input
                 required
+                maxLength={isDepartment ? 60 : 30}
                 value={form.name}
                 onChange={(e) => update("name", e.target.value)}
               />
@@ -89,12 +90,14 @@ export default function DirectoryEditor({
                 <Field label="部门编号" required>
                   <Input
                     required
+                    maxLength={20}
                     value={form.code}
                     onChange={(e) => update("code", e.target.value)}
                   />
                 </Field>
                 <Field label="办公地点">
                   <Input
+                    maxLength={100}
                     value={form.office}
                     onChange={(e) => update("office", e.target.value)}
                   />
@@ -102,6 +105,7 @@ export default function DirectoryEditor({
                 <Field wide label="备注">
                   <textarea
                     rows={3}
+                    maxLength={300}
                     value={form.description}
                     onChange={(e) => update("description", e.target.value)}
                   />
@@ -112,6 +116,7 @@ export default function DirectoryEditor({
                 <Field label="工号" required>
                   <Input
                     required
+                    maxLength={20}
                     value={form.employee_no}
                     onChange={(e) => update("employee_no", e.target.value)}
                   />
@@ -134,6 +139,7 @@ export default function DirectoryEditor({
                 </Field>
                 <Field label="职称">
                   <Input
+                    maxLength={40}
                     value={form.title}
                     onChange={(e) => update("title", e.target.value)}
                   />

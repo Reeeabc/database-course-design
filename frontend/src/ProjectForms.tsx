@@ -318,12 +318,46 @@ export function ClosureForm({
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const update = (key: keyof ClosureDraft, value: string) =>
-    setDraft((previous) => ({ ...previous, [key]: value }));
+    setDraft((previous) => {
+      const next = { ...previous, [key]: value };
+      if (key === "audit_status" && value === "fail") {
+        next.actual_end_date = "";
+        next.grade = "";
+      } else if (key === "actual_end_date" && !value) {
+        next.grade = "";
+      }
+      return next;
+    });
+  const auditFailed = draft.audit_status === "fail";
+  const gradeDisabled = auditFailed || !draft.actual_end_date;
   async function submit(event: FormEvent) {
     event.preventDefault();
     const startDate = inputDate(project.start_date);
     if (draft.actual_end_date && startDate && draft.actual_end_date < startDate) {
       setError(`实际结束日期不能早于项目开始日期（${startDate}）`);
+      return;
+    }
+    if (draft.audit_status === "pass" && !draft.actual_end_date) {
+      setError("经费审计通过时必须填写实际结束日期");
+      return;
+    }
+    if (draft.audit_status === "fail" && (draft.actual_end_date || draft.grade)) {
+      setError("经费审计未通过时，实际结束日期与结题评价必须为空");
+      return;
+    }
+    if (!draft.actual_end_date && draft.grade) {
+      setError("未填写实际结束日期时不能评定结题评价");
+      return;
+    }
+    if (
+      !draft.actual_end_date &&
+      draft.audit_status === "pending" &&
+      !draft.grade &&
+      !draft.completion_summary.trim() &&
+      !draft.evaluation.trim() &&
+      !draft.report_url.trim()
+    ) {
+      setError("请至少填写一项结题或审计信息");
       return;
     }
     setBusy(true);
@@ -351,10 +385,12 @@ export function ClosureForm({
       <form onSubmit={submit}>
         <div className="form-body">
           <div className="form-grid">
-            <Field label="实际结束日期">
+            <Field label="实际结束日期" required={draft.audit_status === "pass"}>
               <DatePicker
+                required={draft.audit_status === "pass"}
+                disabled={auditFailed}
                 ariaLabel="实际结束日期"
-                placeholder="选择实际结束日期"
+                placeholder={auditFailed ? "审计未通过时清空" : "选择实际结束日期"}
                 value={draft.actual_end_date}
                 min={inputDate(project.start_date) || undefined}
                 onChange={(val) => update("actual_end_date", val)}
@@ -372,10 +408,11 @@ export function ClosureForm({
             </Field>
             <Field label="结题评价">
               <Select
+                disabled={gradeDisabled}
                 value={draft.grade}
                 onChange={(e) => update("grade", e.target.value)}
               >
-                <option value="">暂未评价</option>
+                <option value="">{gradeDisabled ? "结题后再评定" : "暂未评价"}</option>
                 {["优", "良", "中", "差"].map((x) => (
                   <option key={x}>{x}</option>
                 ))}
@@ -390,6 +427,11 @@ export function ClosureForm({
                 placeholder="https://"
               />
             </Field>
+            {auditFailed && (
+              <p className="form-hint">
+                审计未通过时将清空实际结束日期与结题评价，任务完成情况与报告链接会保留，可在下方评价内容中说明打回原因。
+              </p>
+            )}
             <Field label="任务完成情况" wide>
               <textarea
                 rows={3}

@@ -18,6 +18,14 @@ def http_database_error(error: IntegrityError) -> HTTPException:
         return HTTPException(status_code=422, detail="实际结束日期不能早于项目开始日期")
     if "项目开始日期不能晚于实际结束日期" in message:
         return HTTPException(status_code=422, detail="项目开始日期不能晚于实际结束日期")
+    if "closures_pass_requires_date" in message:
+        return HTTPException(status_code=422, detail="经费审计通过时必须填写实际结束日期")
+    if "closures_fail_clears_conclusion" in message:
+        return HTTPException(status_code=422, detail="经费审计未通过时，实际结束日期与结题评价必须为空")
+    if "closures_grade_requires_date" in message:
+        return HTTPException(status_code=422, detail="未填写实际结束日期时不能评定结题评价")
+    if "closures_not_empty" in message:
+        return HTTPException(status_code=422, detail="请至少填写一项结题或审计信息")
     if pgcode == "23514" or "check constraint" in message.lower() or "violates check" in message.lower():
         return HTTPException(status_code=422, detail="数据不满足业务约束")
     return HTTPException(status_code=409, detail="数据冲突，请检查输入")
