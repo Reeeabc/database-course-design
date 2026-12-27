@@ -385,6 +385,16 @@ export function ClosureForm({
       <form onSubmit={submit}>
         <div className="form-body">
           <div className="form-grid">
+            <Field label="经费审计">
+              <Select
+                value={draft.audit_status}
+                onChange={(e) => update("audit_status", e.target.value)}
+              >
+                <option value="pending">待审计</option>
+                <option value="pass">已通过</option>
+                <option value="fail">未通过</option>
+              </Select>
+            </Field>
             <Field label="实际结束日期" required={draft.audit_status === "pass"}>
               <DatePicker
                 required={draft.audit_status === "pass"}
@@ -395,16 +405,6 @@ export function ClosureForm({
                 min={inputDate(project.start_date) || undefined}
                 onChange={(val) => update("actual_end_date", val)}
               />
-            </Field>
-            <Field label="经费审计">
-              <Select
-                value={draft.audit_status}
-                onChange={(e) => update("audit_status", e.target.value)}
-              >
-                <option value="pending">待审计</option>
-                <option value="pass">已通过</option>
-                <option value="fail">未通过</option>
-              </Select>
             </Field>
             <Field label="结题评价">
               <Select
