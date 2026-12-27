@@ -1,6 +1,8 @@
 erDiagram
     DEPARTMENTS ||--o{ RESEARCHERS : employs
+    DEPARTMENTS ||--o{ RESEARCHER_NO_COUNTERS : numbers
     DEPARTMENTS ||--o{ PROJECTS : owns
+    RESEARCHERS ||--o| APP_USERS : binds
     RESEARCHERS ||--o{ PROJECTS : leads
     PROJECTS ||--o| CLOSURES : closes
     PROJECTS ||--o{ AUDIT_HISTORY : records
@@ -10,9 +12,16 @@ erDiagram
         varchar username UK
         varchar password_hash
         varchar role
+        bigint researcher_id FK
         boolean is_active
         timestamptz created_at
         timestamptz updated_at
+    }
+
+    RESEARCHER_NO_COUNTERS {
+        bigint department_id PK
+        integer reg_year PK
+        integer last_value
     }
 
     DEPARTMENTS {
@@ -30,7 +39,7 @@ erDiagram
         varchar title
         varchar email
         varchar phone
-        timestamptz joined_at
+        date joined_at
     }
     PROJECTS {
         char project_no PK
@@ -53,7 +62,7 @@ erDiagram
         char project_no PK, FK
         date actual_end_date
         text completion_summary
-        boolean audit_passed
+        varchar audit_status
         varchar report_url
         varchar grade
         text evaluation

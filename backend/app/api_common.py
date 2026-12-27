@@ -12,6 +12,18 @@ def http_database_error(error: IntegrityError) -> HTTPException:
     pgcode = getattr(error.orig, "pgcode", None) or getattr(error.orig, "sqlstate", None)
     if "foreign key" in message.lower() or "violates foreign key" in message.lower():
         return HTTPException(status_code=422, detail="所选部门、负责人或项目不存在")
+    if "app_users_username_key" in message:
+        return HTTPException(status_code=409, detail="该用户名已被注册")
+    if "app_users_researcher_id_key" in message:
+        return HTTPException(status_code=409, detail="该科研人员已关联系统账号")
+    if "researchers_employee_no_key" in message:
+        return HTTPException(status_code=409, detail="工号冲突，请稍后重试")
+    if "departments_code_key" in message:
+        return HTTPException(status_code=409, detail="部门编号已存在")
+    if "departments_name_key" in message:
+        return HTTPException(status_code=409, detail="部门名称已存在")
+    if "该部门当年工号流水已达上限" in message:
+        return HTTPException(status_code=409, detail="该部门当年工号流水已达上限")
     if "unique" in message.lower() or "duplicate key" in message.lower():
         return HTTPException(status_code=409, detail="编号或名称已存在")
     if "实际结束日期不能早于项目开始日期" in message:

@@ -1,4 +1,18 @@
-export type User = { username: string; role: "admin" | "viewer" };
+export type UserRole = "admin" | "researcher";
+export type User = {
+  username: string;
+  role: UserRole;
+  researcher_id: number | null;
+  researcher_name: string | null;
+  employee_no: string | null;
+  department_id: number | null;
+  department_name: string | null;
+};
+export type PublicDepartment = {
+  id: number;
+  code: string;
+  name: string;
+};
 export type Department = {
   id: number;
   code: string;
@@ -12,10 +26,14 @@ export type Researcher = {
   name: string;
   department_id: number;
   title: string | null;
+  email?: string | null;
+  phone?: string | null;
 };
 export type ResearcherWithStats = Researcher & { project_count: number; total_budget: string };
+export const researcherTitles = ["教授", "副教授", "讲师", "助教", "研究员", "副研究员"] as const;
+export type ResearcherTitle = (typeof researcherTitles)[number];
 export const projectLevels = ["国家级", "省部级", "市级", "校级"];
-export type AuditStatus = "pending" | "pass" | "fail";
+export type AuditStatus = "none" | "pending" | "pass" | "fail";
 export type Closure = {
   actual_end_date: string | null;
   completion_summary: string | null;
@@ -91,7 +109,12 @@ export async function api<T>(
       if (typeof data.detail === "string") message = data.detail;
       else if (Array.isArray(data.detail)) {
         const names: Record<string, string> = {
+          username: "用户名",
+          password: "密码",
           name: "名称",
+          title: "职称",
+          email: "电子邮箱",
+          phone: "联系电话",
           start_date: "开始日期",
           end_date: "结束日期",
           actual_end_date: "实际结束日期",
@@ -103,6 +126,7 @@ export async function api<T>(
           leader_id: "负责人",
           employee_no: "工号",
           code: "部门编号",
+          audit_status: "经费审计状态",
         };
         const fields = [
           ...new Set(
@@ -148,14 +172,36 @@ export const money = (value: string | number | null | undefined) =>
     maximumFractionDigits: 2,
   }).format(Number(value || 0));
 export const auditLabel: Record<AuditStatus, string> = {
+  none: "未申请",
   pending: "待审计",
   pass: "已通过",
   fail: "未通过",
 };
 
+export const auditStatusOf = (project: Project): AuditStatus =>
+  project.closure?.audit_status ?? "none";
+
 export const isClosedProject = (project: Project) =>
   Boolean(project.closure?.actual_end_date) &&
-  project.closure?.audit_status !== "fail";
+  project.closure?.audit_status === "pass";
+
+export const isOwnProject = (user: User, project: Project) =>
+  user.role === "researcher" &&
+  user.researcher_id !== null &&
+  project.leader_id === user.researcher_id;
+
+export const canEditProjectInfo = (user: User, project: Project) => {
+  if (user.role === "admin") return true;
+  if (!isOwnProject(user, project)) return false;
+  const status = auditStatusOf(project);
+  return status !== "pending" && status !== "pass";
+};
+
+export const canManageClosure = (user: User, project: Project) => {
+  if (user.role === "admin") return true;
+  if (!isOwnProject(user, project)) return false;
+  return auditStatusOf(project) !== "pass";
+};
 
 export async function fetchAllProjects(filters: URLSearchParams): Promise<Project[]> {
   const params = new URLSearchParams(filters);

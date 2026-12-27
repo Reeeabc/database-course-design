@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { Building2, ChevronRight, FolderKanban, Search, UserRound, X } from "lucide-react";
-import { api, type Department, type Page, type Project, type Researcher } from "./api";
+import { api, auditStatusOf, type Department, type Page, type Project, type Researcher } from "./api";
 import * as Dialog from "./components/ui/dialog";
 import { Status } from "./components/ui/primitives";
 
@@ -285,7 +285,7 @@ function SearchPanel({
                         {project.leader_name && <span>{project.leader_name}</span>}
                       </small>
                     </span>
-                    <Status status={project.closure?.audit_status ?? "pending"} />
+                    <Status status={auditStatusOf(project)} emptyAsDash />
                     <ChevronRight className="project-search-result-chevron" size={15} strokeWidth={1.8} aria-hidden="true" />
                   </button>
                 );

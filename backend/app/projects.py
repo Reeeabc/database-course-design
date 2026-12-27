@@ -9,16 +9,23 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
 from .api_common import InputModel, http_database_error, validate_merged_input
-from .auth import Admin, User
+from .auth import User
 from .db import engine
 
 
 router = APIRouter(prefix="/api/projects")
 
-AuditStatus = Literal["pending", "pass", "fail"]
+AuditStatus = Literal["none", "pending", "pass", "fail"]
 ProjectType = Literal["横向", "纵向"]
 ProjectLevel = Literal["国家级", "省部级", "市级", "校级"]
 Grade = Literal["优", "良", "中", "差"]
+
+_ADMIN_ALLOWED_AUDIT_TRANSITIONS: dict[AuditStatus, set[AuditStatus]] = {
+    "none": {"none", "pending"},
+    "pending": {"pending", "pass", "fail"},
+    "pass": {"pass", "fail"},
+    "fail": {"fail", "pending"},
+}
 
 class ProjectInput(InputModel):
     name: str = Field(min_length=1, max_length=60)
@@ -65,7 +72,7 @@ class ProjectPatch(InputModel):
 class ClosureInput(InputModel):
     actual_end_date: date | None = None
     completion_summary: str = Field(default="", max_length=20000)
-    audit_status: AuditStatus = "pending"
+    audit_status: AuditStatus = "none"
     report_url: str = Field(default="", max_length=50)
     grade: Grade | None = None
     evaluation: str = Field(default="", max_length=20000)
@@ -86,7 +93,7 @@ class ClosureInput(InputModel):
             raise ValueError("未填写实际结束日期时不能评定结题评价")
         if (
             self.actual_end_date is None
-            and self.audit_status == "pending"
+            and self.audit_status == "none"
             and self.grade is None
             and not self.completion_summary
             and not self.evaluation
@@ -101,14 +108,14 @@ def _validate_web_url(value: str, field_name: str) -> None:
         raise ValueError(f"{field_name} must be an http or https URL")
 
 
-def _audit_status(audit_passed: bool | None) -> str:
-    if audit_passed is None:
-        return "pending"
-    return "pass" if audit_passed else "fail"
+def _audit_status(value: str | None) -> AuditStatus:
+    if value in ("pending", "pass", "fail"):
+        return value
+    return "none"
 
 
 def _api_audit_status(database_status: str) -> str:
-    return {"待审": "pending", "通过": "pass", "未通过": "fail"}[database_status]
+    return {"未申请": "none", "待审": "pending", "通过": "pass", "未通过": "fail"}[database_status]
 
 
 def _project_from_row(row) -> dict:
@@ -119,7 +126,7 @@ def _project_from_row(row) -> dict:
         closure = {
             "actual_end_date": row["actual_end_date"],
             "completion_summary": row["completion_summary"],
-            "audit_status": _audit_status(row["audit_passed"]),
+            "audit_status": _audit_status(row["audit_status"]),
             "report_url": row["report_url"],
             "grade": row["grade"],
             "evaluation": row["evaluation"],
@@ -151,7 +158,7 @@ _PROJECT_SELECT = """
            project.main_member_count, project.commissioning_org, project.project_type,
            project.level, project.discipline, project.contract_url, project.budget,
            (closure.project_no IS NOT NULL) AS closure_exists,
-           closure.actual_end_date, closure.completion_summary, closure.audit_passed,
+           closure.actual_end_date, closure.completion_summary, closure.audit_status,
            closure.report_url, closure.grade, closure.evaluation
     FROM projects AS project
     JOIN departments AS department ON department.id = project.department_id
@@ -193,15 +200,12 @@ def list_projects(
         filters.append("project.level = :level")
         params["level"] = level
     if audit_status:
-        filters.append(
-            "COALESCE(CASE WHEN closure.audit_passed IS NULL THEN 'pending' "
-            "WHEN closure.audit_passed THEN 'pass' ELSE 'fail' END, 'pending') = :audit_status"
-        )
+        filters.append("COALESCE(closure.audit_status, 'none') = :audit_status")
         params["audit_status"] = audit_status
     if closure_status == "closed":
-        filters.append("closure.actual_end_date IS NOT NULL AND closure.audit_passed IS NOT FALSE")
+        filters.append("closure.actual_end_date IS NOT NULL AND closure.audit_status = 'pass'")
     elif closure_status == "open":
-        filters.append("(closure.actual_end_date IS NULL OR closure.audit_passed IS FALSE)")
+        filters.append("(closure.actual_end_date IS NULL OR closure.audit_status IS DISTINCT FROM 'pass')")
     if leader_id is not None:
         filters.append("project.leader_id = :leader_id")
         params["leader_id"] = leader_id
@@ -211,7 +215,14 @@ def list_projects(
         "project_no_desc": "project.project_no DESC",
         "name_asc": "project.name ASC, project.project_no DESC",
         "budget_desc": "project.budget DESC, project.project_no DESC",
-        "pending_first": "(closure.audit_passed IS NULL) DESC, project.created_at DESC, project.project_no DESC",
+        "pending_first": (
+            "CASE closure.audit_status "
+            "WHEN 'pending' THEN 0 "
+            "WHEN 'fail' THEN 1 "
+            "WHEN 'pass' THEN 3 "
+            "ELSE 2 END ASC, "
+            "project.created_at DESC, project.project_no DESC"
+        ),
     }[sort]
 
     with engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection:
@@ -245,8 +256,13 @@ def project_detail(project_no: str, user: User):
 
 
 @router.post("")
-def create_project(payload: ProjectInput, user: Admin):
+def create_project(payload: ProjectInput, user: User):
     fields = payload.model_dump()
+    if user["role"] != "admin":
+        if user.get("researcher_id") is None:
+            raise HTTPException(status_code=403, detail="当前账号未关联科研人员档案")
+        if fields["leader_id"] != user["researcher_id"]:
+            raise HTTPException(status_code=403, detail="科研人员仅可为本人创建科研项目")
     try:
         with engine.begin() as connection:
             row = connection.execute(
@@ -272,7 +288,7 @@ def create_project(payload: ProjectInput, user: Admin):
 
 
 @router.patch("/{project_no}")
-def update_project(project_no: str, payload: ProjectPatch, user: Admin):
+def update_project(project_no: str, payload: ProjectPatch, user: User):
     changes = payload.model_dump(exclude_unset=True)
     if not changes:
         raise HTTPException(status_code=422, detail="请至少填写一项需要修改的内容")
@@ -289,11 +305,25 @@ def update_project(project_no: str, payload: ProjectPatch, user: Admin):
             ).mappings().first()
             if not current:
                 raise HTTPException(status_code=404, detail="未找到该科研项目")
-            values = validate_merged_input(ProjectInput, {**dict(current), **changes})
             closure_row = connection.execute(
-                text("SELECT actual_end_date FROM closures WHERE project_no = :project_no FOR UPDATE"),
+                text(
+                    "SELECT actual_end_date, audit_status FROM closures "
+                    "WHERE project_no = :project_no FOR UPDATE"
+                ),
                 {"project_no": project_no},
             ).mappings().first()
+            if user["role"] != "admin":
+                if current["leader_id"] != user.get("researcher_id"):
+                    raise HTTPException(status_code=403, detail="仅可编辑由本人负责的科研项目")
+                if "leader_id" in changes and changes["leader_id"] != user.get("researcher_id"):
+                    raise HTTPException(status_code=403, detail="科研人员不可更改项目负责人")
+                current_audit = _audit_status(closure_row["audit_status"] if closure_row else None)
+                if current_audit in ("pending", "pass"):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="项目已提交待审计或已通过审计，暂不可修改基本信息",
+                    )
+            values = validate_merged_input(ProjectInput, {**dict(current), **changes})
             if (
                 closure_row
                 and closure_row["actual_end_date"]
@@ -315,37 +345,82 @@ def update_project(project_no: str, payload: ProjectPatch, user: Admin):
 
 
 @router.put("/{project_no}/closure")
-def save_closure(project_no: str, payload: ClosureInput, user: Admin):
+def save_closure(project_no: str, payload: ClosureInput, user: User):
     values = payload.model_dump()
-    audit_passed = {"pending": None, "pass": True, "fail": False}[values.pop("audit_status")]
+    target_audit: AuditStatus = values.pop("audit_status")
     try:
         with engine.begin() as connection:
             project_row = connection.execute(
-                text("SELECT start_date FROM projects WHERE project_no = :project_no FOR SHARE"),
+                text(
+                    "SELECT start_date, leader_id FROM projects "
+                    "WHERE project_no = :project_no FOR SHARE"
+                ),
                 {"project_no": project_no},
             ).mappings().first()
             if not project_row:
                 raise HTTPException(status_code=404, detail="未找到该科研项目")
+            existing_closure = connection.execute(
+                text(
+                    "SELECT audit_status, grade, evaluation FROM closures "
+                    "WHERE project_no = :project_no FOR UPDATE"
+                ),
+                {"project_no": project_no},
+            ).mappings().first()
+            current_audit = _audit_status(
+                existing_closure["audit_status"] if existing_closure else None
+            )
+
+            if user["role"] != "admin":
+                if project_row["leader_id"] != user.get("researcher_id"):
+                    raise HTTPException(status_code=403, detail="仅可维护由本人负责项目的结题信息")
+                if target_audit in ("pass", "fail"):
+                    raise HTTPException(status_code=403, detail="仅系统管理员可执行审计通过或未通过操作")
+                if current_audit == "pass":
+                    raise HTTPException(status_code=403, detail="该项目已通过经费审计，不可修改结题信息")
+                if current_audit == "fail" and target_audit != "pending":
+                    raise HTTPException(status_code=422, detail="审计未通过的项目修改后仅可重新申请为待审计")
+                existing_grade = existing_closure["grade"] if existing_closure else None
+                existing_evaluation = existing_closure["evaluation"] if existing_closure else ""
+                if values["grade"] != existing_grade:
+                    raise HTTPException(status_code=403, detail="结题评价等级仅限管理员评定")
+                if values["evaluation"] != existing_evaluation:
+                    raise HTTPException(status_code=403, detail="评价内容仅限管理员填写")
+            else:
+                if target_audit not in _ADMIN_ALLOWED_AUDIT_TRANSITIONS[current_audit]:
+                    if current_audit == "none" and target_audit in ("pass", "fail"):
+                        raise HTTPException(
+                            status_code=422,
+                            detail="项目需先提交为待审计后方可进行审计审核",
+                        )
+                    if current_audit == "fail" and target_audit == "pass":
+                        raise HTTPException(
+                            status_code=422,
+                            detail="审计未通过的项目需重新提交为待审计后方可审核通过",
+                        )
+                    raise HTTPException(status_code=422, detail="当前审计状态不支持变更为目标状态")
+
             if values["actual_end_date"] and values["actual_end_date"] < project_row["start_date"]:
                 raise HTTPException(status_code=422, detail="实际结束日期不能早于项目开始日期")
+
+            db_audit_status = None if target_audit == "none" else target_audit
             connection.execute(
                 text(
                     """
                     INSERT INTO closures (project_no, actual_end_date, completion_summary,
-                                          audit_passed, report_url, grade, evaluation)
+                                          audit_status, report_url, grade, evaluation)
                     VALUES (:project_no, :actual_end_date, :completion_summary,
-                            :audit_passed, :report_url, :grade, :evaluation)
+                            :audit_status, :report_url, :grade, :evaluation)
                     ON CONFLICT (project_no) DO UPDATE SET
                         actual_end_date = EXCLUDED.actual_end_date,
                         completion_summary = EXCLUDED.completion_summary,
-                        audit_passed = EXCLUDED.audit_passed,
+                        audit_status = EXCLUDED.audit_status,
                         report_url = EXCLUDED.report_url,
                         grade = EXCLUDED.grade,
                         evaluation = EXCLUDED.evaluation,
                         updated_at = now()
                     """
                 ),
-                {**values, "project_no": project_no, "audit_passed": audit_passed},
+                {**values, "project_no": project_no, "audit_status": db_audit_status},
             )
             project = _get_project(connection, project_no)
         return project

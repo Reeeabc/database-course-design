@@ -6,21 +6,46 @@ from sqlalchemy import text
 from .db import engine
 
 
+USER_CONTEXT_SELECT = """
+    SELECT u.id, u.username, u.password_hash, u.role, u.is_active,
+           u.researcher_id, r.name AS researcher_name, r.employee_no,
+           r.department_id, d.name AS department_name
+    FROM app_users AS u
+    LEFT JOIN researchers AS r ON r.id = u.researcher_id
+    LEFT JOIN departments AS d ON d.id = r.department_id
+"""
+
+
+def serialize_user(row) -> dict:
+    return {
+        "username": row["username"],
+        "role": row["role"],
+        "researcher_id": row["researcher_id"],
+        "researcher_name": row["researcher_name"],
+        "employee_no": row["employee_no"],
+        "department_id": row["department_id"],
+        "department_name": row["department_name"],
+    }
+
+
 def current_user(request: Request) -> dict:
     account_id = request.session.get("user_id")
     if not account_id:
         raise HTTPException(status_code=401, detail="请先登录")
     with engine.connect() as connection:
         row = connection.execute(
-            text(
-                "SELECT id, username, role, is_active FROM app_users WHERE id = :id"
-            ),
+            text(USER_CONTEXT_SELECT + " WHERE u.id = :id"),
             {"id": account_id},
         ).mappings().first()
-    if not row or not row["is_active"]:
+    if (
+        not row
+        or not row["is_active"]
+        or row["role"] not in ("admin", "researcher")
+        or (row["role"] == "researcher" and row["researcher_id"] is None)
+    ):
         request.session.clear()
         raise HTTPException(status_code=401, detail="登录状态已失效")
-    return {"id": row["id"], "username": row["username"], "role": row["role"]}
+    return {"id": row["id"], **serialize_user(row)}
 
 
 def administrator(user: Annotated[dict, Depends(current_user)]) -> dict:

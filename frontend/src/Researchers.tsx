@@ -1,5 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from "react";
-import { money, type Department, type Researcher, type ResearcherWithStats } from "./api";
+import { money, researcherTitles as validResearcherTitles, type Department, type Researcher, type ResearcherWithStats, type User } from "./api";
 import { DirectoryHeading } from "./components/ui/DirectoryHeading";
 import { DialogLoading } from "./components/ui/DialogFrame";
 import { PaginationBar } from "./components/ui/PaginationBar";
@@ -11,33 +11,38 @@ import { ArrowDownUp, ArrowUpRight, Pencil, Search, X } from "lucide-react";
 
 const DirectoryEditor = lazy(() => import("./DirectoryEditor"));
 
-const researcherTitles = ["全部", "教授", "副教授", "讲师"] as const;
-const researcherTitleOptions: SegmentedOption<(typeof researcherTitles)[number]>[] = researcherTitles.map(
+const researcherTitleFilterList = ["全部", ...validResearcherTitles] as const;
+type ResearcherTitleFilter = (typeof researcherTitleFilterList)[number];
+const researcherTitleOptions: SegmentedOption<ResearcherTitleFilter>[] = researcherTitleFilterList.map(
   (title) => ({ value: title, label: title }),
 );
 const researcherTitleStyles = new Map([
   ["教授", "professor"],
+  ["研究员", "professor"],
   ["副教授", "associate"],
+  ["副研究员", "associate"],
   ["讲师", "lecturer"],
+  ["助教", "lecturer"],
 ]);
 
 export default function Researchers({
-  departments, researchers, onViewLeaderProjects, loading, admin, reload, notify,
+  departments, researchers, onViewLeaderProjects, loading, user, reload, notify,
 }: {
   departments: Department[];
   researchers: ResearcherWithStats[];
   onViewLeaderProjects: (researcher: Researcher) => void;
   loading: boolean;
-  admin: boolean;
+  user: User;
   reload: () => void;
   notify: (message: string, tone?: ToastTone) => void;
 }) {
+  const admin = user.role === "admin";
   const [keyword, setKeyword] = useState("");
   const query = keyword.trim().toLowerCase();
   const matches = (...fields: (string | null | undefined)[]) =>
     !query || fields.some((field) => field?.toLowerCase().includes(query));
   const [researcherDepartment, setResearcherDepartment] = useState("");
-  const [researcherTitle, setResearcherTitle] = useState<(typeof researcherTitles)[number]>("全部");
+  const [researcherTitle, setResearcherTitle] = useState<ResearcherTitleFilter>("全部");
   const [researcherSort, setResearcherSort] = useState<"default" | "projects_desc" | "budget_desc">("default");
   const [researcherPage, setResearcherPage] = useState(1);
   const [researcherPageSize, setResearcherPageSize] = useState(10);
@@ -79,7 +84,7 @@ export default function Researchers({
   );
   const visibleCount = researcherRows.length;
   const hasFilter = query || researcherDepartment || researcherTitle !== "全部";
-  const [editing, setEditing] = useState<Researcher | "new" | null>(null);
+  const [editing, setEditing] = useState<Researcher | null>(null);
 
   function exportDirectoryCsv() {
     downloadCsv(
@@ -103,8 +108,6 @@ export default function Researchers({
         title="科研人员"
         count={visibleCount}
         unit="人"
-        newLabel="新增人员"
-        onNew={admin ? () => setEditing("new") : undefined}
         onExport={exportDirectoryCsv}
       />
       {loading ? (
@@ -209,7 +212,12 @@ export default function Researchers({
                       <td>
                         <span className="leader">
                           <span className="avatar-small">{item.name.slice(0, 1)}</span>
-                          <strong>{item.name}</strong>
+                          <strong>
+                            {item.name}
+                            {user.researcher_id === item.id && (
+                              <span className="my-project-tag">本人</span>
+                            )}
+                          </strong>
                         </span>
                       </td>
                       <td className="table-code">{item.employee_no}</td>
@@ -256,9 +264,7 @@ export default function Researchers({
               description={
                 hasFilter
                   ? "调整搜索词或筛选条件后重试。"
-                  : admin
-                  ? "点击右上角按钮添加第一位科研人员。"
-                  : "管理员添加资料后将在这里展示。"
+                  : "科研人员通过未登录页面注册后将在这里展示。"
               }
             />
           )}

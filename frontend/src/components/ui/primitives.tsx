@@ -56,7 +56,16 @@ export function Badge({ children }: { children: ReactNode }) {
   return <span className="level-pill">{children}</span>;
 }
 
-export function Status({ status }: { status: AuditStatus }) {
+export function Status({
+  status,
+  emptyAsDash = false,
+}: {
+  status: AuditStatus;
+  emptyAsDash?: boolean;
+}) {
+  if (status === "none" && emptyAsDash) {
+    return <span className="empty-value" title="未申请经费审计">—</span>;
+  }
   return (
     <span className={`status status-${status}`}>
       <span className="status-dot" aria-hidden="true" />

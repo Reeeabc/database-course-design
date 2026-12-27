@@ -22,7 +22,7 @@
 
 打开 `http://127.0.0.1:5173`。Vite 将同源 `/api` 请求代理到 8000 端口。首次设置环境时，从项目根目录运行 `uv venv .venv` 和 `uv pip install --python .venv/bin/python -r backend/requirements.txt`，再在 `frontend` 目录运行 `npm ci`。
 
-本机演示账号和密码从 `.env.local` 中的 `DEMO_ADMIN_USERNAME`、`DEMO_ADMIN_PASSWORD`、`DEMO_VIEWER_USERNAME`、`DEMO_VIEWER_PASSWORD` 读取。不要把这些值复制到源码、报告或聊天记录。
+本机演示账号和密码从 `.env.local` 中的管理员与科研人员配置读取，也可以直接通过未登录页面的「科研人员注册」自助开通新账号（系统会按所选部门自动生成工号）。不要把真实密码复制到源码、报告或聊天记录。
 
 首次在空数据库中安装时，用 `psql` 交互输入管理员密码，避免将密码放入命令参数：
 
@@ -34,14 +34,17 @@
     psql -h 127.0.0.1 -p 5432 -U postgres -W -d research_projects < backend/sql/002_seed.sql
     psql -h 127.0.0.1 -p 5432 -U postgres -W -d research_projects < backend/sql/003_app_grants.sql
 
-样例项目、部门和科研人员均为虚构数据。要用 `.env.local` 中的演示账号创建初始登录用户，先加载该文件并启用虚拟环境，再运行以下命令。系统会通过密码提示或 stdin 接收账号密码，不会把值写进命令行：
+样例项目、部门和科研人员均为虚构数据。已有旧版数据库升级到“科研人员 / 管理员”双角色及四态审计状态时，先用 `pg_dump` 备份，再执行增量迁移脚本 `backend/sql/004_user_system_and_audit_status.sql`。
+
+系统管理员账号不可通过页面注册，仅由数据库所有者运行 `app.accounts` 创建；如需为种子数据中已有科研人员（如工号 `R2021001`）开通或重置演示登录账号，也可通过 `--employee-no` 绑定：
 
     set -a; source .env.local; set +a
     read -rsp 'PostgreSQL admin password: ' DB_ADMIN_PASSWORD; printf '\n'
     export ACCOUNT_DATABASE_URL="postgresql+psycopg://postgres:${DB_ADMIN_PASSWORD}@127.0.0.1:5432/research_projects"
     cd backend
     printf '%s\n' "$DEMO_ADMIN_PASSWORD" | python -m app.accounts upsert "$DEMO_ADMIN_USERNAME" --role admin --password-stdin
-    printf '%s\n' "$DEMO_VIEWER_PASSWORD" | python -m app.accounts upsert "$DEMO_VIEWER_USERNAME" --role viewer --password-stdin
+    # 可选：为既有种子科研人员 R2021001 绑定科研人员演示账号
+    # python -m app.accounts upsert researcher_demo --role researcher --employee-no R2021001
     unset ACCOUNT_DATABASE_URL DB_ADMIN_PASSWORD
 
 只有执行完脚本并创建用户后，API 才能使用最小权限应用账号连接。不要在仓库、报告截图或命令历史中记录账号密码。具体参数以各 SQL 脚本和 API 的帮助输出为准。
@@ -66,7 +69,7 @@
        docker compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d research_projects < backend/sql/002_seed.sql
        docker compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d research_projects < backend/sql/003_app_grants.sql
 
-6. 构建并启动应用：`docker compose up -d --build api web`。创建管理员：`docker compose run --rm account-admin upsert admin --role admin`，按提示输入密码。创建只读账号：`docker compose run --rm account-admin upsert viewer --role viewer`。`account-admin` 使用数据库所有者连接执行一次性账号管理，常规 API 只使用 `research_app`。
+6. 构建并启动应用：`docker compose up -d --build api web`。创建管理员：`docker compose run --rm account-admin upsert admin --role admin`，按提示输入密码。科研人员账号由未登录页面的「科研人员注册」自助开通，如需为已有工号绑定账号可运行 `docker compose run --rm account-admin upsert <username> --role researcher --employee-no <工号>`。`account-admin` 使用数据库所有者连接执行一次性账号管理，常规 API 只使用 `research_app`。
 7. 通过 `https://<DOMAIN>` 打开系统，确认 `/api` 请求由 Caddy 转发到 API。
 
 容器只对公网发布 Caddy 的 HTTP/HTTPS 端口。PostgreSQL 5432 与 API 8000 不映射到宿主机端口。PostgreSQL 数据持久化在 `postgres_data` 卷，Caddy 证书和状态分别保存在 `caddy_data` 与 `caddy_config` 卷。正式云端使用独立数据库凭据和强随机会话密钥，不复用开发机账号。

@@ -1,13 +1,31 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { matchRoutes, Navigate, useLocation } from "react-router";
-import { CircleHelp, FlaskConical, X } from "lucide-react";
-import { api, ApiError, messageOf, send, type Dashboard, type Page, type User } from "./api";
-import { Button, ErrorNotice, Field, Input } from "./components/ui/primitives";
+import { Check, CheckCircle2, CircleHelp, Copy, FlaskConical, UserPlus, LogIn } from "lucide-react";
+import {
+  api,
+  ApiError,
+  messageOf,
+  researcherTitles,
+  send,
+  type Dashboard,
+  type Page,
+  type PublicDepartment,
+  type ResearcherTitle,
+  type User,
+} from "./api";
+import { Button, ErrorNotice, Field, Input, Select } from "./components/ui/primitives";
+import { SegmentedControl, type SegmentedOption } from "./components/ui/SegmentedControl";
 import { ToastViewport, useToasts, type ToastTone } from "./components/ui/Toast";
 import { useApiResource } from "./useApiResource";
 import { screenPaths, screenRoutes, type Screen } from "./workspaceRoutes";
 
 const Workspace = lazy(() => import("./Workspace"));
+
+type AuthMode = "login" | "register";
+const authModeOptions: SegmentedOption<AuthMode>[] = [
+  { value: "login", label: "账号登录", icon: <LogIn size={14} strokeWidth={1.9} aria-hidden="true" /> },
+  { value: "register", label: "科研人员注册", icon: <UserPlus size={14} strokeWidth={1.9} aria-hidden="true" /> },
+];
 
 function AppLoading() {
   return (
@@ -55,12 +73,62 @@ function SignedInWorkspace({ screen, user, logout, notify }: {
   );
 }
 
-function Login({ onLogin }: { onLogin: (user: User) => void }) {
+function AuthGate({ onLogin, notify }: {
+  onLogin: (user: User, isNewRegistration?: boolean) => void;
+  notify: (message: string, tone?: ToastTone) => void;
+}) {
+  const [mode, setMode] = useState<AuthMode>("login");
   const [username, setUsername] = useState(""),
     [password, setPassword] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  async function submit(event: FormEvent) {
+
+  const [departments, setDepartments] = useState<PublicDepartment[]>([]);
+  const [deptLoading, setDeptLoading] = useState(false);
+  const [deptError, setDeptError] = useState("");
+  const [reg, setReg] = useState({
+    username: "",
+    password: "",
+    confirmPassword: "",
+    name: "",
+    department_id: "",
+    title: "讲师" as ResearcherTitle,
+    email: "",
+    phone: "",
+  });
+  const [registeredUser, setRegisteredUser] = useState<User | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (mode !== "register" || departments.length > 0) return;
+    let current = true;
+    setDeptLoading(true);
+    setDeptError("");
+    api<PublicDepartment[]>("/auth/departments")
+      .then((list) => {
+        if (current) setDepartments(list);
+      })
+      .catch((e) => {
+        if (current) setDeptError(messageOf(e));
+      })
+      .finally(() => {
+        if (current) setDeptLoading(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [mode, departments.length]);
+
+  const selectedDept = departments.find((item) => String(item.id) === reg.department_id);
+  const previewYear = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+  }).format(new Date());
+  const employeeNoPreview = selectedDept
+    ? `${selectedDept.code.trim().toUpperCase().slice(0, 12)}${previewYear}xxx`
+    : "选择所属部门后自动生成";
+
+  async function submitLogin(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError("");
@@ -74,9 +142,123 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
       setBusy(false);
     }
   }
+
+  async function submitRegister(event: FormEvent) {
+    event.preventDefault();
+    if (deptLoading || deptError) return;
+    if (reg.password.length < 8) {
+      setError("密码长度至少为 8 位");
+      return;
+    }
+    if (reg.password !== reg.confirmPassword) {
+      setError("两次输入的密码不一致");
+      return;
+    }
+    if (!reg.department_id) {
+      setError("请选择所属部门");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const created = await api<User>(
+        "/auth/register",
+        send("POST", {
+          username: reg.username,
+          password: reg.password,
+          name: reg.name,
+          department_id: Number(reg.department_id),
+          title: reg.title,
+          email: reg.email,
+          phone: reg.phone,
+        }),
+      );
+      setRegisteredUser(created);
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyEmployeeNo(employeeNo: string) {
+    try {
+      await navigator.clipboard.writeText(employeeNo);
+      setCopied(true);
+      notify(`已复制工号 ${employeeNo}`, "info");
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      notify("复制失败，请手动记录工号", "error");
+    }
+  }
+
+  if (registeredUser) {
+    return (
+      <main className="login-page">
+        <section className="login-form-panel" aria-labelledby="register-success-title">
+          <div className="login-card register-success">
+            <div className="register-success-icon" aria-hidden="true">
+              <CheckCircle2 size={28} strokeWidth={1.9} />
+            </div>
+            <h1 id="register-success-title">注册成功</h1>
+            <p className="register-success-desc">
+              系统已为您建立科研人员档案并按所属部门自动分配工号，请妥善保存。
+            </p>
+            <div className="register-receipt">
+              <div className="register-receipt-highlight">
+                <span>系统分配工号</span>
+                <div className="register-receipt-code-row">
+                  <strong>{registeredUser.employee_no}</strong>
+                  {registeredUser.employee_no && (
+                    <button
+                      type="button"
+                      className="button button-secondary button-sm"
+                      onClick={() => copyEmployeeNo(registeredUser.employee_no!)}
+                    >
+                      {copied ? <Check size={14} /> : <Copy size={14} />}
+                      {copied ? "已复制" : "复制"}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <dl className="register-receipt-grid">
+                <div>
+                  <dt>科研人员姓名</dt>
+                  <dd>{registeredUser.researcher_name}</dd>
+                </div>
+                <div>
+                  <dt>登录用户名</dt>
+                  <dd>{registeredUser.username}</dd>
+                </div>
+                <div>
+                  <dt>所属部门</dt>
+                  <dd>{registeredUser.department_name}</dd>
+                </div>
+                <div>
+                  <dt>系统角色</dt>
+                  <dd>科研人员（项目负责人）</dd>
+                </div>
+              </dl>
+            </div>
+            <Button
+              type="button"
+              className="login-submit"
+              onClick={() => onLogin(registeredUser, true)}
+            >
+              立即进入工作台
+            </Button>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className="login-page">
-      <section className="login-form-panel" aria-labelledby="login-title">
+      <section
+        className={`login-form-panel ${mode === "register" ? "login-form-panel-wide" : ""}`}
+        aria-labelledby="login-title"
+      >
         <div className="login-card">
           <div className="login-brand-row">
             <div className="login-brand-halo" aria-hidden="true">
@@ -87,35 +269,158 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
             <h1 id="login-title">科研项目管理系统</h1>
             <p className="login-subtitle">项目台账 · 结题管理 · 经费审计</p>
           </div>
-          <form className="login-form" onSubmit={submit}>
-            <Field label="用户名">
-              <Input
-                autoFocus
-                autoComplete="username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="请输入用户名"
-                required
-              />
-            </Field>
-            <Field label="密码">
-              <Input
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="请输入密码"
-                required
-              />
-            </Field>
-            {error && <ErrorNotice>{error}</ErrorNotice>}
-            <Button disabled={busy} className="login-submit">
-              {busy ? "正在登录…" : "登录工作台"}
-            </Button>
-          </form>
+          <div className="login-mode-switch">
+            <SegmentedControl
+              mode="filter"
+              ariaLabel="切换登录或注册"
+              options={authModeOptions}
+              value={mode}
+              onChange={(next) => {
+                setMode(next);
+                setError("");
+              }}
+            />
+          </div>
+          {mode === "login" ? (
+            <form className="login-form" onSubmit={submitLogin}>
+              <Field label="用户名" required>
+                <Input
+                  autoFocus
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="请输入用户名"
+                  required
+                />
+              </Field>
+              <Field label="密码" required>
+                <Input
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="请输入密码"
+                  required
+                />
+              </Field>
+              {error && <ErrorNotice>{error}</ErrorNotice>}
+              <Button disabled={busy} className="login-submit">
+                {busy ? "正在登录…" : "登录工作台"}
+              </Button>
+            </form>
+          ) : (
+            <form className="login-form" onSubmit={submitRegister}>
+              <div className="register-grid">
+                <Field label="姓名" required>
+                  <Input
+                    autoFocus
+                    required
+                    maxLength={30}
+                    value={reg.name}
+                    onChange={(e) => setReg((prev) => ({ ...prev, name: e.target.value }))}
+                    placeholder="请输入真实姓名"
+                  />
+                </Field>
+                <Field label="职称" required>
+                  <Select
+                    required
+                    value={reg.title}
+                    onChange={(e) =>
+                      setReg((prev) => ({ ...prev, title: e.target.value as ResearcherTitle }))
+                    }
+                  >
+                    {researcherTitles.map((item) => (
+                      <option key={item} value={item}>{item}</option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="所属部门" required>
+                  <Select
+                    required
+                    value={reg.department_id}
+                    onChange={(e) => setReg((prev) => ({ ...prev, department_id: e.target.value }))}
+                    disabled={deptLoading}
+                  >
+                    <option value="">{deptLoading ? "正在加载部门…" : "请选择所属部门"}</option>
+                    {departments.map((dept) => (
+                      <option key={dept.id} value={dept.id}>
+                        {dept.name}（{dept.code}）
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="工号（系统自动分配）">
+                  <div className="employee-no-preview" aria-live="polite">
+                    {employeeNoPreview}
+                  </div>
+                </Field>
+                <Field label="登录用户名" required wide hint="3–50 位，支持字母、数字、下划线、短横线和点号">
+                  <Input
+                    required
+                    minLength={3}
+                    maxLength={50}
+                    autoComplete="username"
+                    value={reg.username}
+                    onChange={(e) => setReg((prev) => ({ ...prev, username: e.target.value }))}
+                    placeholder="如：zhangsan"
+                  />
+                </Field>
+                <Field label="登录密码" required hint="至少 8 位">
+                  <Input
+                    type="password"
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={reg.password}
+                    onChange={(e) => setReg((prev) => ({ ...prev, password: e.target.value }))}
+                    placeholder="请输入密码"
+                  />
+                </Field>
+                <Field label="确认密码" required>
+                  <Input
+                    type="password"
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={reg.confirmPassword}
+                    onChange={(e) => setReg((prev) => ({ ...prev, confirmPassword: e.target.value }))}
+                    placeholder="请再次输入密码"
+                  />
+                </Field>
+                <Field label="电子邮箱（选填）">
+                  <Input
+                    type="email"
+                    maxLength={254}
+                    value={reg.email}
+                    onChange={(e) => setReg((prev) => ({ ...prev, email: e.target.value }))}
+                    placeholder="name@example.edu.cn"
+                  />
+                </Field>
+                <Field label="联系电话（选填）">
+                  <Input
+                    maxLength={30}
+                    value={reg.phone}
+                    onChange={(e) => setReg((prev) => ({ ...prev, phone: e.target.value }))}
+                    placeholder="选填"
+                  />
+                </Field>
+              </div>
+              {deptError && (
+                <ErrorNotice>
+                  部门列表加载失败：{deptError}
+                </ErrorNotice>
+              )}
+              {error && <ErrorNotice>{error}</ErrorNotice>}
+              <Button disabled={busy || deptLoading || Boolean(deptError)} className="login-submit">
+                {busy ? "正在提交注册…" : "注册并生成工号"}
+              </Button>
+            </form>
+          )}
           <div className="login-form-foot">
             <CircleHelp size={14} strokeWidth={1.75} aria-hidden="true" />
-            如需账号或权限调整，请联系系统管理员
+            {mode === "login"
+              ? "科研人员可切换上方自助注册；系统管理员账号由系统统一发放"
+              : "仅支持科研人员自助注册，工号按所选部门自动生成且终身唯一"}
           </div>
         </div>
       </section>
@@ -176,11 +481,18 @@ export default function App() {
           <Navigate to={screenPaths.overview} replace />
         )
       ) : (
-        <Login
-          onLogin={(value) => {
+        <AuthGate
+          notify={notify}
+          onLogin={(value, isNewRegistration) => {
             setError("");
             setUser(value);
-            notify(`欢迎回来，${value.username}`, "success");
+            const displayName = value.researcher_name || value.username;
+            notify(
+              isNewRegistration
+                ? `欢迎加入，${displayName}（工号 ${value.employee_no}）`
+                : `欢迎回来，${displayName}`,
+              "success",
+            );
           }}
         />
       )}

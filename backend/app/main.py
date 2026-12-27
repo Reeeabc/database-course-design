@@ -1,15 +1,19 @@
+from collections import deque
 from datetime import date
 import os
-from typing import Annotated
+import re
+import threading
+import time
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.sessions import SessionMiddleware
 
 from .api_common import InputModel, http_database_error, validate_merged_input
-from .auth import Admin, User
+from .auth import Admin, USER_CONTEXT_SELECT, User, serialize_user
 from .config import (
     SESSION_MAX_AGE_SECONDS,
     SESSION_SECRET,
@@ -17,7 +21,15 @@ from .config import (
 )
 from .db import engine
 from .projects import router as projects_router
-from .security import MAX_PASSWORD_LENGTH, verify_password
+from .security import MAX_PASSWORD_LENGTH, hash_password, verify_password
+
+
+ResearcherTitle = Literal["教授", "副教授", "讲师", "助教", "研究员", "副研究员"]
+_USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
+_REGISTER_WINDOW_SECONDS = 60.0
+_REGISTER_MAX_ATTEMPTS = 15
+_register_attempts: dict[str, deque[float]] = {}
+_register_lock = threading.Lock()
 
 
 app = FastAPI(title="科研项目管理系统 API", version="1.0.0")
@@ -45,21 +57,19 @@ class DepartmentPatch(InputModel):
     description: str | None = Field(default=None, max_length=300)
 
 
-class ResearcherInput(InputModel):
-    employee_no: str = Field(min_length=1, max_length=20)
+class ResearcherUpdateInput(InputModel):
     name: str = Field(min_length=1, max_length=30)
     department_id: int = Field(gt=0)
-    title: str = Field(default="", max_length=40)
+    title: ResearcherTitle | Literal[""] = ""
     email: str = Field(default="", max_length=254)
     phone: str = Field(default="", max_length=30)
     joined_at: date | None = None
 
 
 class ResearcherPatch(InputModel):
-    employee_no: str | None = Field(default=None, max_length=20)
     name: str | None = Field(default=None, max_length=30)
     department_id: int | None = Field(default=None, gt=0)
-    title: str | None = Field(default=None, max_length=40)
+    title: ResearcherTitle | Literal[""] | None = None
     email: str | None = Field(default=None, max_length=254)
     phone: str | None = Field(default=None, max_length=30)
     joined_at: date | None = None
@@ -70,6 +80,43 @@ class LoginInput(InputModel):
     password: Annotated[
         str, StringConstraints(strip_whitespace=False, min_length=1, max_length=MAX_PASSWORD_LENGTH)
     ]
+
+
+class RegisterInput(InputModel):
+    username: str = Field(min_length=3, max_length=50)
+    password: Annotated[
+        str, StringConstraints(strip_whitespace=False, min_length=8, max_length=MAX_PASSWORD_LENGTH)
+    ]
+    name: str = Field(min_length=1, max_length=30)
+    department_id: int = Field(gt=0)
+    title: ResearcherTitle
+    email: str = Field(default="", max_length=254)
+    phone: str = Field(default="", max_length=30)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username_format(cls, value: str) -> str:
+        if not _USERNAME_PATTERN.fullmatch(value):
+            raise ValueError("用户名仅支持字母、数字、下划线、短横线和点号")
+        return value
+
+    @field_validator("email")
+    @classmethod
+    def validate_email_format(cls, value: str) -> str:
+        if value and ("@" not in value or "." not in value.split("@", 1)[-1]):
+            raise ValueError("请输入有效的电子邮箱地址")
+        return value
+
+
+def _enforce_register_rate_limit(client_key: str) -> None:
+    now = time.monotonic()
+    with _register_lock:
+        bucket = _register_attempts.setdefault(client_key, deque())
+        while bucket and now - bucket[0] > _REGISTER_WINDOW_SECONDS:
+            bucket.popleft()
+        if len(bucket) >= _REGISTER_MAX_ATTEMPTS:
+            raise HTTPException(status_code=429, detail="注册请求过于频繁，请稍后再试")
+        bucket.append(now)
 
 
 def _same_origin(request: Request) -> None:
@@ -110,31 +157,77 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/api/auth/departments")
+def list_public_departments():
+    with engine.connect() as connection:
+        rows = connection.execute(
+            text("SELECT id, code, name FROM departments ORDER BY name")
+        ).mappings().all()
+    return [dict(row) for row in rows]
+
+
+@app.post("/api/auth/register")
+def register(request: Request, payload: RegisterInput):
+    client_key = request.client.host if request.client else "unknown"
+    _enforce_register_rate_limit(client_key)
+    password_hash = hash_password(payload.password)
+    try:
+        with engine.begin() as connection:
+            row = connection.execute(
+                text(
+                    """
+                    SELECT user_id, username, role, researcher_id, researcher_name,
+                           employee_no, department_id, department_name
+                    FROM register_researcher_account(
+                        :username, :password_hash, :name, :department_id,
+                        :title, :email, :phone
+                    )
+                    """
+                ),
+                {
+                    "username": payload.username,
+                    "password_hash": password_hash,
+                    "name": payload.name,
+                    "department_id": payload.department_id,
+                    "title": payload.title,
+                    "email": payload.email,
+                    "phone": payload.phone,
+                },
+            ).mappings().one()
+    except IntegrityError as error:
+        raise http_database_error(error) from error
+
+    request.session.clear()
+    request.session.update({"user_id": row["user_id"]})
+    return serialize_user(row)
+
+
 @app.post("/api/auth/login")
 def login(request: Request, payload: LoginInput):
     username = payload.username
     password = payload.password
     with engine.connect() as connection:
         row = connection.execute(
-            text(
-                """
-                SELECT id, username, password_hash, role, is_active
-                FROM app_users WHERE username = :username
-                """
-            ),
+            text(USER_CONTEXT_SELECT + " WHERE u.username = :username"),
             {"username": username.strip()},
         ).mappings().first()
-    if not row or not row["is_active"] or not verify_password(password, row["password_hash"]):
+    if (
+        not row
+        or not row["is_active"]
+        or row["role"] not in ("admin", "researcher")
+        or (row["role"] == "researcher" and row["researcher_id"] is None)
+        or not verify_password(password, row["password_hash"])
+    ):
         raise HTTPException(status_code=401, detail="用户名或密码不正确")
 
     request.session.clear()
     request.session.update({"user_id": row["id"]})
-    return {"username": row["username"], "role": row["role"]}
+    return serialize_user(row)
 
 
 @app.get("/api/auth/me")
 def me(user: User):
-    return {"username": user["username"], "role": user["role"]}
+    return serialize_user(user)
 
 
 @app.post("/api/auth/logout")
@@ -238,29 +331,11 @@ def list_researchers(user: User, include_project_stats: bool = False):
 
 
 @app.post("/api/researchers")
-def create_researcher(payload: ResearcherInput, user: Admin):
-    try:
-        with engine.begin() as connection:
-            row = connection.execute(
-                text(
-                    """
-                    INSERT INTO researchers (employee_no, name, department_id, title,
-                                             email, phone, joined_at)
-                    VALUES (:employee_no, :name, :department_id, :title,
-                            :email, :phone, :joined_at)
-                    RETURNING id, employee_no, name, department_id, title, email,
-                              phone, joined_at
-                    """
-                ),
-                payload.model_dump(),
-            ).mappings().one()
-            department = connection.execute(
-                text("SELECT name FROM departments WHERE id = :id"),
-                {"id": row["department_id"]},
-            ).scalar_one()
-        return {**dict(row), "department_name": department}
-    except IntegrityError as error:
-        raise http_database_error(error) from error
+def create_researcher(user: User):
+    raise HTTPException(
+        status_code=403,
+        detail="禁止在系统内直接新增科研人员，请通过未登录页面注册账号",
+    )
 
 
 @app.patch("/api/researchers/{researcher_id}")
@@ -272,14 +347,14 @@ def update_researcher(researcher_id: int, payload: ResearcherPatch, user: Admin)
         with engine.begin() as connection:
             current = connection.execute(
                 text(
-                    "SELECT employee_no, name, department_id, title, email, phone, joined_at "
+                    "SELECT name, department_id, title, email, phone, joined_at "
                     "FROM researchers WHERE id = :id FOR UPDATE"
                 ),
                 {"id": researcher_id},
             ).mappings().first()
             if not current:
                 raise HTTPException(status_code=404, detail="未找到该科研人员")
-            values = validate_merged_input(ResearcherInput, {**dict(current), **changes})
+            values = validate_merged_input(ResearcherUpdateInput, {**dict(current), **changes})
             assignments = ", ".join(f"{key} = :{key}" for key in values)
             row = connection.execute(
                 text(
@@ -313,11 +388,12 @@ def dashboard(user: User):
                        COALESCE(sum(project.budget), 0)::NUMERIC(12,2) AS total_budget,
                        count(*) FILTER (
                            WHERE closure.actual_end_date IS NOT NULL
-                             AND closure.audit_passed IS NOT FALSE
+                             AND closure.audit_status = 'pass'
                        ) AS closed_count,
-                       count(*) FILTER (WHERE closure.audit_passed IS NULL) AS pending_audit_count,
-                       count(*) FILTER (WHERE closure.audit_passed IS TRUE) AS passed_audit_count,
-                       count(*) FILTER (WHERE closure.audit_passed IS FALSE) AS failed_audit_count
+                       count(*) FILTER (WHERE closure.audit_status IS NULL) AS none_audit_count,
+                       count(*) FILTER (WHERE closure.audit_status = 'pending') AS pending_audit_count,
+                       count(*) FILTER (WHERE closure.audit_status = 'pass') AS passed_audit_count,
+                       count(*) FILTER (WHERE closure.audit_status = 'fail') AS failed_audit_count
                 FROM projects AS project
                 LEFT JOIN closures AS closure ON closure.project_no = project.project_no
                 """
@@ -344,6 +420,7 @@ def dashboard(user: User):
         "closed_count": summary["closed_count"],
         "pending_audit_count": summary["pending_audit_count"],
         "audit_counts": {
+            "none": summary["none_audit_count"],
             "pending": summary["pending_audit_count"],
             "pass": summary["passed_audit_count"],
             "fail": summary["failed_audit_count"],

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { api, messageOf, send, type Department, type Researcher } from "./api";
+import { api, messageOf, researcherTitles, send, type Department, type Researcher } from "./api";
 import { Modal } from "./components/ui/DialogFrame";
 import * as Dialog from "./components/ui/dialog";
 import { Button, ErrorNotice, Field, Input, Select } from "./components/ui/primitives";
@@ -44,7 +44,6 @@ export default function DirectoryEditor({
         }
       : {
           name: form.name,
-          employee_no: form.employee_no,
           department_id: Number(form.department_id),
           title: form.title,
         };
@@ -113,13 +112,8 @@ export default function DirectoryEditor({
               </>
             ) : (
               <>
-                <Field label="工号" required>
-                  <Input
-                    required
-                    maxLength={20}
-                    value={form.employee_no}
-                    onChange={(e) => update("employee_no", e.target.value)}
-                  />
+                <Field label="工号" hint="按注册部门自动生成，调换部门时保持不变">
+                  <div className="field-readonly">{form.employee_no}</div>
                 </Field>
                 <Field label="所属部门" required>
                   <Select
@@ -138,11 +132,15 @@ export default function DirectoryEditor({
                   </Select>
                 </Field>
                 <Field label="职称">
-                  <Input
-                    maxLength={40}
+                  <Select
                     value={form.title}
                     onChange={(e) => update("title", e.target.value)}
-                  />
+                  >
+                    <option value="">暂未设置</option>
+                    {researcherTitles.map((item) => (
+                      <option key={item} value={item}>{item}</option>
+                    ))}
+                  </Select>
                 </Field>
               </>
             )}

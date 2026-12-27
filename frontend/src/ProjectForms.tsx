@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { api, messageOf, projectLevels, send, type AuditStatus, type Department, type Project, type Researcher } from "./api";
+import { api, auditStatusOf, messageOf, projectLevels, send, type AuditStatus, type Department, type Project, type Researcher, type User } from "./api";
 import { DatePicker } from "./components/ui/DatePicker";
 import { Modal } from "./components/ui/DialogFrame";
 import * as Dialog from "./components/ui/dialog";
@@ -44,7 +44,7 @@ const emptyProject: ProjectDraft = {
 const emptyClosure: ClosureDraft = {
   actual_end_date: "",
   completion_summary: "",
-  audit_status: "pending",
+  audit_status: "none",
   report_url: "",
   grade: "",
   evaluation: "",
@@ -55,6 +55,7 @@ const inputDate = (value: string | null | undefined) =>
 
 export function ProjectForm({
   project,
+  user,
   departments,
   researchers,
   lookupLoading,
@@ -64,6 +65,7 @@ export function ProjectForm({
   onSaved,
 }: {
   project: Project | null;
+  user: User;
   departments: Department[];
   researchers: Researcher[];
   lookupLoading: boolean;
@@ -72,6 +74,7 @@ export function ProjectForm({
   onClose: () => void;
   onSaved: (project: Project) => void;
 }) {
+  const isAdmin = user.role === "admin";
   const [draft, setDraft] = useState<ProjectDraft>(() =>
     project
       ? {
@@ -91,7 +94,11 @@ export function ProjectForm({
           contract_url: project.contract_url || "",
           budget: String(project.budget),
         }
-      : emptyProject,
+      : {
+          ...emptyProject,
+          department_id: !isAdmin && user.department_id ? String(user.department_id) : "",
+          leader_id: !isAdmin && user.researcher_id ? String(user.researcher_id) : "",
+        },
   );
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -168,21 +175,28 @@ export function ProjectForm({
               </Select>
             </Field>
             <Field label="项目负责人" required>
-              <Select
-                required
-                value={draft.leader_id}
-                onChange={(e) => update("leader_id", e.target.value)}
-              >
-                <option value="">{lookupLoading ? "正在加载人员…" : "请选择负责人"}</option>
-                {researchers.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}（{r.employee_no} ·{" "}
-                    {departments.find((d) => d.id === r.department_id)?.name ||
-                      "未设置部门"}
-                    ）
-                  </option>
-                ))}
-              </Select>
+              {isAdmin ? (
+                <Select
+                  required
+                  value={draft.leader_id}
+                  onChange={(e) => update("leader_id", e.target.value)}
+                >
+                  <option value="">{lookupLoading ? "正在加载人员…" : "请选择负责人"}</option>
+                  {researchers.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}（{r.employee_no} ·{" "}
+                      {departments.find((d) => d.id === r.department_id)?.name ||
+                        "未设置部门"}
+                      ）
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <div className="field-readonly">
+                  {user.researcher_name || user.username}
+                  {user.employee_no ? `（${user.employee_no}）` : ""}
+                </div>
+              )}
             </Field>
             <Field label="项目类型" required>
               <Select
@@ -296,19 +310,24 @@ export function ProjectForm({
 
 export function ClosureForm({
   project,
+  user,
   onClose,
   onSaved,
 }: {
   project: Project;
+  user: User;
   onClose: () => void;
   onSaved: (project: Project) => void;
 }) {
+  const isAdmin = user.role === "admin";
+  const currentStatus = auditStatusOf(project);
   const [draft, setDraft] = useState<ClosureDraft>(() =>
     project.closure
       ? {
           actual_end_date: inputDate(project.closure.actual_end_date),
           completion_summary: project.closure.completion_summary || "",
-          audit_status: project.closure.audit_status,
+          audit_status:
+            !isAdmin && currentStatus === "fail" ? "pending" : currentStatus,
           report_url: project.closure.report_url || "",
           grade: project.closure.grade || "",
           evaluation: project.closure.evaluation || "",
@@ -329,7 +348,36 @@ export function ClosureForm({
       return next;
     });
   const auditFailed = draft.audit_status === "fail";
-  const gradeDisabled = auditFailed || !draft.actual_end_date;
+  const gradeDisabled = !isAdmin || auditFailed || !draft.actual_end_date;
+
+  const statusOptions: { value: AuditStatus; label: string }[] = isAdmin
+    ? currentStatus === "none"
+      ? [
+          { value: "none", label: "未申请（空）" },
+          { value: "pending", label: "待审计" },
+        ]
+      : currentStatus === "pending"
+        ? [
+            { value: "pending", label: "待审计" },
+            { value: "pass", label: "已通过" },
+            { value: "fail", label: "未通过" },
+          ]
+        : currentStatus === "pass"
+          ? [
+              { value: "pass", label: "已通过" },
+              { value: "fail", label: "未通过" },
+            ]
+          : [
+              { value: "fail", label: "未通过" },
+              { value: "pending", label: "待审计" },
+            ]
+    : currentStatus === "fail"
+      ? [{ value: "pending", label: "待审计（重新提交结题申请）" }]
+      : [
+          { value: "none", label: "未申请（进行中）" },
+          { value: "pending", label: "待审计（提交结题申请）" },
+        ];
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const startDate = inputDate(project.start_date);
@@ -351,7 +399,7 @@ export function ClosureForm({
     }
     if (
       !draft.actual_end_date &&
-      draft.audit_status === "pending" &&
+      draft.audit_status === "none" &&
       !draft.grade &&
       !draft.completion_summary.trim() &&
       !draft.evaluation.trim() &&
@@ -381,18 +429,39 @@ export function ClosureForm({
     }
   }
   return (
-    <Modal title="结题与审计" subtitle={project.name} onClose={onClose} wide>
+    <Modal
+      title={isAdmin ? "结题与审计审核" : "提交结题申请"}
+      subtitle={project.name}
+      onClose={onClose}
+      wide
+    >
       <form onSubmit={submit}>
         <div className="form-body">
           <div className="form-grid">
+            {!isAdmin && currentStatus === "fail" && (
+              <div className="closure-banner closure-banner-fail">
+                <strong>上次经费审计未通过：</strong>
+                {project.closure?.evaluation?.trim() || "请完善结题材料后重新提交待审计。"}
+              </div>
+            )}
+            {isAdmin && currentStatus === "none" && (
+              <div className="closure-banner closure-banner-info">
+                该项目当前尚未申请经费审计，须先提交为「待审计」后方可审核为「已通过」或「未通过」。
+              </div>
+            )}
+            {isAdmin && currentStatus === "fail" && (
+              <div className="closure-banner closure-banner-info">
+                该项目上次审计未通过，需等待负责人（或管理员）重新提交为「待审计」后方可审核通过。
+              </div>
+            )}
             <Field label="经费审计">
               <Select
                 value={draft.audit_status}
                 onChange={(e) => update("audit_status", e.target.value)}
               >
-                <option value="pending">待审计</option>
-                <option value="pass">已通过</option>
-                <option value="fail">未通过</option>
+                {statusOptions.map((item) => (
+                  <option key={item.value} value={item.value}>{item.label}</option>
+                ))}
               </Select>
             </Field>
             <Field label="实际结束日期" required={draft.audit_status === "pass"}>
@@ -406,13 +475,19 @@ export function ClosureForm({
                 onChange={(val) => update("actual_end_date", val)}
               />
             </Field>
-            <Field label="结题评价">
+            <Field label="结题评价" hint={!isAdmin ? "由管理员审核时评定" : undefined}>
               <Select
                 disabled={gradeDisabled}
                 value={draft.grade}
                 onChange={(e) => update("grade", e.target.value)}
               >
-                <option value="">{gradeDisabled ? "结题后再评定" : "暂未评价"}</option>
+                <option value="">
+                  {!isAdmin
+                    ? "由管理员审核评定"
+                    : gradeDisabled
+                      ? "结题后再评定"
+                      : "暂未评价"}
+                </option>
                 {["优", "良", "中", "差"].map((x) => (
                   <option key={x}>{x}</option>
                 ))}
@@ -440,12 +515,13 @@ export function ClosureForm({
                 placeholder="记录项目任务完成情况"
               />
             </Field>
-            <Field label="评价内容" wide>
+            <Field label="评价内容" wide hint={!isAdmin ? "由管理员审核时填写" : undefined}>
               <textarea
                 rows={3}
+                disabled={!isAdmin}
                 value={draft.evaluation}
                 onChange={(e) => update("evaluation", e.target.value)}
-                placeholder="填写项目结题评价"
+                placeholder={isAdmin ? "填写项目结题评价或审核意见" : "暂由管理员审核后填写"}
               />
             </Field>
           </div>
@@ -455,7 +531,13 @@ export function ClosureForm({
           <Dialog.Close asChild>
             <Button type="button" variant="secondary">取消</Button>
           </Dialog.Close>
-          <Button disabled={busy}>{busy ? "保存中…" : "保存结题信息"}</Button>
+          <Button disabled={busy}>
+            {busy
+              ? "保存中…"
+              : !isAdmin && draft.audit_status === "pending"
+                ? "提交待审计"
+                : "保存结题信息"}
+          </Button>
         </div>
       </form>
     </Modal>

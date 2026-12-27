@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import {
   auditLabel,
+  auditStatusOf,
   isClosedProject,
   money,
   type AuditStatus,
@@ -24,8 +25,13 @@ import "./overview.css";
 
 const Chart = lazy(() => import("./Chart"));
 const wholeNumber = new Intl.NumberFormat("zh-CN");
-const auditColors = { pass: "#10B981", pending: "#F59E0B", fail: "#F43F5E" };
-const auditOrder = ["pass", "pending", "fail"] as const;
+const auditColors: Record<AuditStatus, string> = {
+  pass: "#10B981",
+  pending: "#F59E0B",
+  fail: "#F43F5E",
+  none: "#94A3B8",
+};
+const auditOrder = ["pass", "pending", "fail", "none"] as const;
 const levelMeta = [
   { name: "国家级", color: "#2F5FF6" },
   { name: "省部级", color: "#6366F1" },
@@ -445,7 +451,7 @@ export default function Overview({
                   <span className={`closure-badge ${isClosedProject(project) ? "closure-badge-closed" : "closure-badge-open"}`}>
                     {isClosedProject(project) ? "已结题" : "进行中"}
                   </span>
-                  <Status status={project.closure?.audit_status || "pending"} />
+                  <Status status={auditStatusOf(project)} emptyAsDash />
                 </span>
                 <ChevronRight className="overview-row-chevron" size={16} strokeWidth={1.8} aria-hidden="true" />
               </button>

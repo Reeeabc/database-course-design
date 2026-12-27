@@ -1,8 +1,19 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, Pencil } from "lucide-react";
-import { api, auditLabel, messageOf, money, type History, type Project } from "./api";
+import {
+  api,
+  auditStatusOf,
+  canEditProjectInfo,
+  canManageClosure,
+  isOwnProject,
+  messageOf,
+  money,
+  type History,
+  type Project,
+  type User,
+} from "./api";
 import { DialogFrame } from "./components/ui/DialogFrame";
-import { Badge, Button, ErrorNotice, Status, detailValue } from "./components/ui/primitives";
+import { Badge, ErrorNotice, Status, detailValue } from "./components/ui/primitives";
 
 const displayDate = (value: string | null | undefined) =>
   detailValue(value ? value.slice(0, 10).replaceAll("-", ".") : null);
@@ -18,17 +29,22 @@ const auditTime = new Intl.DateTimeFormat("zh-CN", {
 
 export default function ProjectDetail({
   project,
-  admin,
+  user,
   onClose,
   onEdit,
   onClosure,
 }: {
   project: Project;
-  admin: boolean;
+  user: User;
   onClose: () => void;
   onEdit: () => void;
   onClosure: () => void;
 }) {
+  const isAdmin = user.role === "admin";
+  const ownProject = isOwnProject(user, project);
+  const canEdit = canEditProjectInfo(user, project);
+  const canClosure = canManageClosure(user, project);
+  const currentAudit = auditStatusOf(project);
   const [history, setHistory] = useState<History[]>([]),
     [error, setError] = useState("");
   useEffect(() => {
@@ -50,6 +66,17 @@ export default function ProjectDetail({
     };
   }, [project.project_no, project.closure?.audit_status]);
   const closure = project.closure;
+  const closureActionLabel = isAdmin
+    ? currentAudit === "pending"
+      ? "审计审核"
+      : closure
+        ? "编辑"
+        : "填写"
+    : currentAudit === "fail"
+      ? "重新提交结题"
+      : currentAudit === "pending"
+        ? "编辑结题申请"
+        : "提交结题";
   return (
     <DialogFrame
       title="项目详情"
@@ -70,7 +97,7 @@ export default function ProjectDetail({
             </div>
             <div>
               <span>经费审计</span>
-              <Status status={closure?.audit_status || "pending"} />
+              <Status status={currentAudit} emptyAsDash />
             </div>
           </div>
         </div>
@@ -80,11 +107,15 @@ export default function ProjectDetail({
         <div className="detail-section">
           <div className="detail-section-head">
             <h4>基本信息</h4>
-            {admin && (
+            {canEdit ? (
               <button onClick={onEdit}>
                 <Pencil size={14} strokeWidth={1.75} /> 编辑
               </button>
-            )}
+            ) : ownProject && (currentAudit === "pending" || currentAudit === "pass") ? (
+              <span className="detail-lock-note">
+                {currentAudit === "pass" ? "已通过审计，信息已锁定" : "待审计中，基本信息已锁定"}
+              </span>
+            ) : null}
           </div>
           <dl className="detail-grid">
             <div>
@@ -138,11 +169,13 @@ export default function ProjectDetail({
         <div className="detail-section">
           <div className="detail-section-head">
             <h4>结题与审计</h4>
-            {admin && (
+            {canClosure ? (
               <button onClick={onClosure}>
-                <Pencil size={14} strokeWidth={1.75} /> {closure ? "编辑" : "填写"}
+                <Pencil size={14} strokeWidth={1.75} /> {closureActionLabel}
               </button>
-            )}
+            ) : ownProject && currentAudit === "pass" ? (
+              <span className="detail-lock-note">已通过经费审计</span>
+            ) : null}
           </div>
           {closure ? (
             <dl className="detail-grid">

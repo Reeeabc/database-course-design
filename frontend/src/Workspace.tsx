@@ -162,15 +162,19 @@ export default function Workspace({
             />
             <div className="nav-user">
               <div
-                className={`topbar-avatar ${admin ? "" : "topbar-avatar-viewer"}`}
-                title={`${user.username}（${admin ? "管理员" : "只读账号"}）`}
+                className={`topbar-avatar ${admin ? "" : "topbar-avatar-researcher"}`}
+                title={
+                  admin
+                    ? `${user.username}（系统管理员）`
+                    : `${user.researcher_name || user.username}（科研人员 · ${user.employee_no || user.username}）`
+                }
                 aria-hidden="true"
               >
-                {user.username.slice(0, 1).toUpperCase()}
+                {(user.researcher_name || user.username).slice(0, 1).toUpperCase()}
               </div>
               <div className="nav-user-info">
-                <strong>{user.username}</strong>
-                <small>{admin ? "管理员" : "只读账号"}</small>
+                <strong>{user.researcher_name || user.username}</strong>
+                <small>{admin ? "系统管理员" : `科研人员 · ${user.employee_no || user.username}`}</small>
               </div>
               <button
                 type="button"
@@ -214,16 +218,17 @@ export default function Workspace({
                   onClosedSelect={() => openLedger({ closureFilter: "closed" })}
                   onDepartmentSelect={openDepartment}
                   onLevelSelect={(level) => openLedger({ level })}
-                  onNewProject={admin ? () => setForm("new") : undefined}
+                  onNewProject={() => setForm("new")}
                 />
               )}
               {screen === "projects" && (
                 <ProjectLedger
                   model={projectLedger}
+                  user={user}
                   departments={departments}
                   highlightedNo={highlightedNo}
                   openProject={openProject}
-                  onNewProject={admin ? () => setForm("new") : undefined}
+                  onNewProject={() => setForm("new")}
                   notify={notify}
                 />
               )}
@@ -243,7 +248,7 @@ export default function Workspace({
                   departments={departments}
                   researchers={researcherStats.data ?? []}
                   loading={departmentList.loading || researcherStats.loading}
-                  admin={admin}
+                  user={user}
                   reload={refresh}
                   notify={notify}
                   onViewLeaderProjects={openLeader}
@@ -275,7 +280,7 @@ export default function Workspace({
           {selected && !form && (
             <ProjectDetail
               project={selected}
-              admin={admin}
+              user={user}
               onClose={() => setSelected(null)}
               onEdit={() => setForm("edit")}
               onClosure={() => setForm("closure")}
@@ -284,6 +289,7 @@ export default function Workspace({
           {(form === "new" || form === "edit") && (
             <ProjectForm
               project={form === "edit" ? selected : null}
+              user={user}
               departments={departments}
               researchers={researchers}
               lookupLoading={lookupLoading}
@@ -296,6 +302,7 @@ export default function Workspace({
           {form === "closure" && selected && (
             <ClosureForm
               project={selected}
+              user={user}
               onClose={() => setForm(null)}
               onSaved={saved}
             />

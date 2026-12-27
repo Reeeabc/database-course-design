@@ -7,7 +7,7 @@ export function DirectoryHeading({
   title: string;
   count: number;
   unit: string;
-  newLabel: string;
+  newLabel?: string;
   onNew?: () => void;
   onExport: () => void;
 }) {

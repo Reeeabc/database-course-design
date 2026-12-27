@@ -43,10 +43,10 @@ JOIN departments AS department ON department.name = seed.department_name
 JOIN researchers AS researcher ON researcher.employee_no = seed.employee_no
 ON CONFLICT (project_no) DO NOTHING;
 
-INSERT INTO closures (project_no, actual_end_date, completion_summary, audit_passed, report_url, grade, evaluation)
+INSERT INTO closures (project_no, actual_end_date, completion_summary, audit_status, report_url, grade, evaluation)
 VALUES
-    ('202506150001', DATE '2026-10-20', '完成社区走访、服务需求分析与协同治理案例评估。', TRUE, '', '优', '形成社区协同治理机制分析报告。'),
-    ('202510100001', DATE '2026-09-25', '完成企业访谈与创新绩效指标体系构建。', NULL, '', '良', '评价意见待财务审计后录入。')
+    ('202506150001', DATE '2026-10-20', '完成社区走访、服务需求分析与协同治理案例评估。', 'pass', '', '优', '形成社区协同治理机制分析报告。'),
+    ('202510100001', DATE '2026-09-25', '完成企业访谈与创新绩效指标体系构建。', 'pending', '', NULL, '已提交结题材料，等待经费审计审核。')
 ON CONFLICT (project_no) DO NOTHING;
 
 COMMIT;

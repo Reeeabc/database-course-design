@@ -1,7 +1,19 @@
 import { useMemo, useState } from "react";
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table";
-import { ArrowDownUp, ChevronRight, Download, Plus, Search, X } from "lucide-react";
-import { auditLabel, fetchAllProjects, isClosedProject, messageOf, money, projectLevels, type Department, type Project } from "./api";
+import { ArrowDownUp, ChevronRight, Download, Plus, Search, UserCheck, X } from "lucide-react";
+import {
+  auditLabel,
+  auditStatusOf,
+  fetchAllProjects,
+  isClosedProject,
+  isOwnProject,
+  messageOf,
+  money,
+  projectLevels,
+  type Department,
+  type Project,
+  type User,
+} from "./api";
 import { PaginationBar } from "./components/ui/PaginationBar";
 import { Badge, Button, Card, Empty, ErrorNotice, Input, Select, Status, TableSkeleton, detailValue } from "./components/ui/primitives";
 import { SegmentedControl, type SegmentedOption } from "./components/ui/SegmentedControl";
@@ -11,6 +23,7 @@ import { downloadCsv } from "./utils/exportCsv";
 
 const auditFilterOptions: SegmentedOption<AuditFilter>[] = [
   { value: "", label: "全部" },
+  { value: "none", label: "未申请", dotColor: "#94A3B8" },
   { value: "pending", label: "待审计", dotColor: "#F59E0B" },
   { value: "pass", label: "已通过", dotColor: "#10B981" },
   { value: "fail", label: "未通过", dotColor: "#F43F5E" },
@@ -19,10 +32,12 @@ const auditFilterOptions: SegmentedOption<AuditFilter>[] = [
 const col = createColumnHelper<Project>();
 function ProjectTable({
   projects,
+  user,
   open,
   highlightedNo,
 }: {
   projects: Project[];
+  user: User;
   open: (project: Project) => void;
   highlightedNo?: string | null;
 }) {
@@ -40,7 +55,12 @@ function ProjectTable({
               open(info.row.original);
             }}
           >
-            <strong>{info.getValue()}</strong>
+            <strong>
+              {info.getValue()}
+              {isOwnProject(user, info.row.original) && (
+                <span className="my-project-tag">我负责</span>
+              )}
+            </strong>
             <span className="project-id">{info.row.original.project_no}</span>
           </button>
         ),
@@ -89,7 +109,7 @@ function ProjectTable({
       col.accessor("closure", {
         header: "审计状态",
         cell: (info) => (
-          <Status status={info.getValue()?.audit_status || "pending"} />
+          <Status status={auditStatusOf(info.row.original)} emptyAsDash />
         ),
       }),
       col.display({
@@ -102,7 +122,7 @@ function ProjectTable({
         ),
       }),
     ],
-    [open],
+    [open, user],
   );
   const table = useReactTable({
     data: projects,
@@ -156,7 +176,12 @@ function ProjectTable({
             aria-label={`查看${project.name}`}
           >
             <span className="project-mobile-heading">
-              <strong>{project.name}</strong>
+              <strong>
+                {project.name}
+                {isOwnProject(user, project) && (
+                  <span className="my-project-tag">我负责</span>
+                )}
+              </strong>
               <ChevronRight size={17} aria-hidden="true" strokeWidth={1.75} />
             </span>
             <span className="project-mobile-number">{project.project_no}</span>
@@ -166,7 +191,7 @@ function ProjectTable({
               <span className={`closure-badge ${isClosedProject(project) ? "closure-badge-closed" : "closure-badge-open"}`}>
                 {isClosedProject(project) ? "已结题" : "进行中"}
               </span>
-              <Status status={project.closure?.audit_status || "pending"} />
+              <Status status={auditStatusOf(project)} emptyAsDash />
             </span>
           </button>
         ))}
@@ -177,6 +202,7 @@ function ProjectTable({
 
 export default function ProjectLedger({
   model,
+  user,
   departments,
   highlightedNo,
   openProject,
@@ -184,6 +210,7 @@ export default function ProjectLedger({
   notify,
 }: {
   model: ReturnType<typeof useProjectLedger>;
+  user: User;
   departments: Department[];
   highlightedNo: string | null;
   openProject: (project: Project) => void;
@@ -197,6 +224,27 @@ export default function ProjectLedger({
   const { audit, department, level, closureFilter, leader } = filters;
   const hasActiveLedgerFilter = Boolean(search || department || level || audit || closureFilter || leader);
   const [exporting, setExporting] = useState(false);
+  const viewingMine =
+    user.role === "researcher" &&
+    user.researcher_id !== null &&
+    leader?.id === user.researcher_id;
+
+  function toggleMine() {
+    if (user.role !== "researcher" || user.researcher_id === null) return;
+    if (viewingMine) {
+      updateFilters({ leader: null });
+    } else {
+      updateFilters({
+        leader: {
+          id: user.researcher_id,
+          employee_no: user.employee_no || "",
+          name: user.researcher_name || user.username,
+          department_id: user.department_id || 0,
+          title: null,
+        },
+      });
+    }
+  }
 
   async function exportProjectsCsv() {
     setExporting(true);
@@ -205,18 +253,21 @@ export default function ProjectLedger({
       downloadCsv(
         "科研项目台账.csv",
         ["项目编号", "项目名称", "所属部门", "负责人", "项目级别", "项目类型", "经费总额（万元）", "结题状态", "实际结束日期", "审计状态"],
-        source.map((p) => [
-          p.project_no,
-          p.name,
-          p.department_name,
-          p.leader_name,
-          p.level,
-          p.project_type,
-          Number(p.budget).toFixed(2),
-          isClosedProject(p) ? "已结题" : "进行中",
-          p.closure?.actual_end_date ? p.closure.actual_end_date.slice(0, 10) : "",
-          auditLabel[p.closure?.audit_status || "pending"],
-        ]),
+        source.map((p) => {
+          const st = auditStatusOf(p);
+          return [
+            p.project_no,
+            p.name,
+            p.department_name,
+            p.leader_name,
+            p.level,
+            p.project_type,
+            Number(p.budget).toFixed(2),
+            isClosedProject(p) ? "已结题" : "进行中",
+            p.closure?.actual_end_date ? p.closure.actual_end_date.slice(0, 10) : "",
+            st === "none" ? "" : auditLabel[st],
+          ];
+        }),
       );
       notify(`已导出 ${source.length} 条科研项目台账`, "info");
     } catch (error) {
@@ -267,6 +318,17 @@ export default function ProjectLedger({
             </div>
             <div className="ledger-toolbar-controls">
               <div className="filters">
+                {user.role === "researcher" && user.researcher_id !== null && (
+                  <button
+                    type="button"
+                    className={`mine-toggle ${viewingMine ? "mine-toggle-active" : ""}`}
+                    onClick={toggleMine}
+                    aria-pressed={viewingMine}
+                  >
+                    <UserCheck size={14} strokeWidth={1.9} aria-hidden="true" />
+                    仅看我的项目
+                  </button>
+                )}
                 <Select
                   aria-label="筛选结题状态"
                   value={closureFilter}
@@ -447,6 +509,7 @@ export default function ProjectLedger({
         ) : displayedProjects.items.length ? (
           <ProjectTable
             projects={displayedProjects.items}
+            user={user}
             open={openProject}
             highlightedNo={highlightedNo}
           />
