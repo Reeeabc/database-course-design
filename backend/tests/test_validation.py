@@ -2,17 +2,30 @@ from datetime import date
 from decimal import Decimal
 import json
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 
 with patch.dict(
     "os.environ",
     {"DATABASE_URL": "postgresql+psycopg://localhost/test_unused", "SESSION_SECRET": "0" * 32},
 ):
-    from app.api_common import validate_merged_input
+    from app import projects as projects_module
+    from app.api_common import http_database_error, validate_merged_input
     from app.main import LoginInput
-    from app.projects import ProjectInput
+    from app.projects import ClosureInput, ProjectInput, ProjectPatch
+
+
+class _FakeResult:
+    def __init__(self, row):
+        self._row = row
+
+    def mappings(self):
+        return self
+
+    def first(self):
+        return self._row
 
 
 class ValidationTests(TestCase):
@@ -40,3 +53,66 @@ class ValidationTests(TestCase):
 
         self.assertEqual(error.exception.status_code, 422)
         self.assertIn("end_date", json.dumps(error.exception.detail))
+
+    def test_save_closure_rejects_actual_end_date_before_start_date(self):
+        connection = MagicMock()
+        connection.execute.return_value = _FakeResult({"start_date": date(2026, 2, 5)})
+        context = MagicMock()
+        context.__enter__.return_value = connection
+        context.__exit__.return_value = False
+
+        with patch.object(projects_module.engine, "begin", return_value=context):
+            with self.assertRaises(HTTPException) as error:
+                projects_module.save_closure(
+                    "202602050001",
+                    ClosureInput(actual_end_date=date(2026, 2, 4)),
+                    {"username": "admin", "role": "admin"},
+                )
+
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertEqual(error.exception.detail, "实际结束日期不能早于项目开始日期")
+
+    def test_update_project_rejects_start_date_after_actual_end_date(self):
+        current = {
+            "name": "测试项目",
+            "department_id": 1,
+            "leader_id": 2,
+            "start_date": date(2026, 2, 5),
+            "end_date": date(2027, 2, 4),
+            "main_member_count": 6,
+            "commissioning_org": "",
+            "project_type": "纵向",
+            "level": "市级",
+            "discipline": "",
+            "contract_url": "",
+            "budget": Decimal("14.50"),
+        }
+        connection = MagicMock()
+        connection.execute.side_effect = [
+            _FakeResult(current),
+            _FakeResult({"actual_end_date": date(2026, 3, 1)}),
+        ]
+        context = MagicMock()
+        context.__enter__.return_value = connection
+        context.__exit__.return_value = False
+
+        with patch.object(projects_module.engine, "begin", return_value=context):
+            with self.assertRaises(HTTPException) as error:
+                projects_module.update_project(
+                    "202602050001",
+                    ProjectPatch(start_date=date(2026, 3, 2)),
+                    {"username": "admin", "role": "admin"},
+                )
+
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertEqual(error.exception.detail, "项目开始日期不能晚于实际结束日期")
+
+    def test_http_database_error_maps_date_trigger_check_violation(self):
+        class _FakeOrig(Exception):
+            pgcode = "23514"
+
+        error = IntegrityError("INSERT ...", {}, _FakeOrig("实际结束日期不能早于项目开始日期"))
+        exc = http_database_error(error)
+
+        self.assertEqual(exc.status_code, 422)
+        self.assertEqual(exc.detail, "实际结束日期不能早于项目开始日期")

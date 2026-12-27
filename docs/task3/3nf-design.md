@@ -62,6 +62,8 @@ closures 保存当前经费审计状态，audit_history 保存状态变化。触
 
 历史写入和结题状态更新处于同一数据库事务中。若历史记录写入失败，原状态更新应一并回滚。报告验收应分别用应用页面和 SQL 客户端修改状态，再查询 audit_history 核对结果。
 
+除审计历史触发器外，数据库还通过 `closures_actual_end_date_check` 和 `projects_start_date_closure_check` 两个前置触发器维护跨表日期约束，确保项目的实际结束日期（`closures.actual_end_date`）不早于项目开始日期（`projects.start_date`）。
+
 ## E-R 模型与报告截图
 
 可直接在报告中插入 research-projects-erd.svg，也可编辑 research-projects-erd.mmd 并从 Mermaid CLI 或支持 Mermaid 的编辑器重新生成图形。

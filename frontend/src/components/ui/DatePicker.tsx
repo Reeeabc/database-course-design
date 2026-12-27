@@ -68,12 +68,16 @@ export function DatePicker({
   required = false,
   placeholder = "选择日期",
   ariaLabel,
+  min,
+  max,
 }: {
   value: string;
   onChange: (next: string) => void;
   required?: boolean;
   placeholder?: string;
   ariaLabel?: string;
+  min?: string;
+  max?: string;
 }) {
   const anchorRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -146,6 +150,9 @@ export function DatePicker({
 
   const cells = useMemo(() => buildCalendarGrid(viewYear, viewMonth), [viewYear, viewMonth]);
   const today = todayYMD();
+  const isOutOfRange = (ymd: string) =>
+    Boolean((min && ymd < min) || (max && ymd > max));
+  const todayDisabled = isOutOfRange(today);
 
   function shiftMonth(delta: number) {
     const next = new Date(viewYear, viewMonth - 1 + delta, 1);
@@ -158,6 +165,8 @@ export function DatePicker({
       <input
         type="date"
         required={required}
+        min={min}
+        max={max}
         aria-label={ariaLabel}
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -242,20 +251,24 @@ export function DatePicker({
             {cells.map((cell) => {
               const selected = cell.ymd === value;
               const isToday = cell.ymd === today;
+              const disabled = isOutOfRange(cell.ymd);
               return (
                 <button
                   key={cell.ymd}
                   type="button"
+                  disabled={disabled}
                   className={[
                     "datepicker-day",
                     !cell.inMonth ? "datepicker-day-outside" : "",
                     isToday ? "datepicker-day-today" : "",
                     selected ? "datepicker-day-selected" : "",
+                    disabled ? "datepicker-day-disabled" : "",
                   ]
                     .filter(Boolean)
                     .join(" ")}
                   aria-pressed={selected}
                   onClick={() => {
+                    if (disabled) return;
                     onChange(cell.ymd);
                     setOpen(false);
                   }}
@@ -269,7 +282,9 @@ export function DatePicker({
             <button
               type="button"
               className="datepicker-foot-btn"
+              disabled={todayDisabled}
               onClick={() => {
+                if (todayDisabled) return;
                 onChange(today);
                 setOpen(false);
               }}

@@ -271,6 +271,16 @@ def update_project(project_no: str, payload: ProjectPatch, user: Admin):
             if not current:
                 raise HTTPException(status_code=404, detail="未找到该科研项目")
             values = validate_merged_input(ProjectInput, {**dict(current), **changes})
+            closure_row = connection.execute(
+                text("SELECT actual_end_date FROM closures WHERE project_no = :project_no FOR UPDATE"),
+                {"project_no": project_no},
+            ).mappings().first()
+            if (
+                closure_row
+                and closure_row["actual_end_date"]
+                and values["start_date"] > closure_row["actual_end_date"]
+            ):
+                raise HTTPException(status_code=422, detail="项目开始日期不能晚于实际结束日期")
             assignments = ", ".join(f"{key} = :{key}" for key in values)
             connection.execute(
                 text(
@@ -291,12 +301,14 @@ def save_closure(project_no: str, payload: ClosureInput, user: Admin):
     audit_passed = {"pending": None, "pass": True, "fail": False}[values.pop("audit_status")]
     try:
         with engine.begin() as connection:
-            exists = connection.execute(
-                text("SELECT 1 FROM projects WHERE project_no = :project_no"),
+            project_row = connection.execute(
+                text("SELECT start_date FROM projects WHERE project_no = :project_no FOR SHARE"),
                 {"project_no": project_no},
-            ).first()
-            if not exists:
+            ).mappings().first()
+            if not project_row:
                 raise HTTPException(status_code=404, detail="未找到该科研项目")
+            if values["actual_end_date"] and values["actual_end_date"] < project_row["start_date"]:
+                raise HTTPException(status_code=422, detail="实际结束日期不能早于项目开始日期")
             connection.execute(
                 text(
                     """

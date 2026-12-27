@@ -100,6 +100,15 @@ export function ProjectForm({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (lookupLoading || lookupError) return;
+    if (draft.end_date && draft.start_date && draft.end_date < draft.start_date) {
+      setError("计划结束日期不能早于项目开始日期");
+      return;
+    }
+    const existingActualEndDate = inputDate(project?.closure?.actual_end_date);
+    if (existingActualEndDate && draft.start_date && draft.start_date > existingActualEndDate) {
+      setError(`项目开始日期不能晚于实际结束日期（${existingActualEndDate}）`);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -219,6 +228,7 @@ export function ProjectForm({
                 ariaLabel="项目开始日期"
                 placeholder="选择开始日期"
                 value={draft.start_date}
+                max={inputDate(project?.closure?.actual_end_date) || undefined}
                 onChange={(val) => update("start_date", val)}
               />
             </Field>
@@ -227,6 +237,7 @@ export function ProjectForm({
                 ariaLabel="计划结束日期"
                 placeholder="选择计划结束日期"
                 value={draft.end_date}
+                min={draft.start_date || undefined}
                 onChange={(val) => update("end_date", val)}
               />
             </Field>
@@ -310,6 +321,11 @@ export function ClosureForm({
     setDraft((previous) => ({ ...previous, [key]: value }));
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const startDate = inputDate(project.start_date);
+    if (draft.actual_end_date && startDate && draft.actual_end_date < startDate) {
+      setError(`实际结束日期不能早于项目开始日期（${startDate}）`);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -340,6 +356,7 @@ export function ClosureForm({
                 ariaLabel="实际结束日期"
                 placeholder="选择实际结束日期"
                 value={draft.actual_end_date}
+                min={inputDate(project.start_date) || undefined}
                 onChange={(val) => update("actual_end_date", val)}
               />
             </Field>

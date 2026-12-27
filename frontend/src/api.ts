@@ -94,6 +94,7 @@ export async function api<T>(
           name: "名称",
           start_date: "开始日期",
           end_date: "结束日期",
+          actual_end_date: "实际结束日期",
           main_member_count: "主要承担人数",
           budget: "经费总额",
           contract_url: "合同链接",
