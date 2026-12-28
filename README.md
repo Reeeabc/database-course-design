@@ -1,6 +1,23 @@
 # 科研项目管理系统
 
-这是一个用于数据库原理与应用课程设计任务 3 的科研项目管理原型，选用指导书第 72 张“科研项目基本情况表”。项目包含 React 前端、FastAPI API、PostgreSQL 数据库脚本、经费审计状态触发器和任务 3 报告素材。
+这是一个用于数据库原理与应用课程设计任务 3 的科研项目管理原型，选用指导书第 72 张“科研项目基本情况表”。项目包含 React 前端、FastAPI API、PostgreSQL 18 数据库脚本与触发器、多终端实时同步以及任务 3 报告素材。
+
+## 技术栈
+
+| 层级 | 主要技术与组件 |
+| --- | --- |
+| **前端** | React 19、TypeScript 5、Vite 6、React Router 7、Tailwind CSS 4；TanStack Table 8（分页台账表格）、ECharts 6（统计图表）、Radix Dialog（弹窗与详情抽屉）、Lucide 图标、Outfit 字体；原生 `EventSource` 订阅实时同步 |
+| **后端** | Python 3.12、FastAPI、Uvicorn、Pydantic v2、Starlette `SessionMiddleware`（`itsdangerous` 签名会话 Cookie、`HttpOnly` / `SameSite=Lax`）；SQLAlchemy 2 Core + Psycopg 3（含单连接异步 `LISTEN`）；随机盐 `scrypt` 密码哈希 |
+| **数据库** | PostgreSQL 18（8 张规范化表，满足 3NF / BCNF）；内置 `CHECK` / 外键 / 跨表日期与审计历史触发器、`SECURITY DEFINER` 最小权限函数、`LISTEN/NOTIFY` 事务提交事件广播 |
+| **部署与运维** | Docker Compose、Caddy 2（同源托管前端静态产物并转发 `/api/*` 与 SSE 长连接，数据库与 API 仅内网互通） |
+
+## 核心特性
+
+- **双角色权限与最小权限安全边界**：区分科研人员（`researcher`）与系统管理员（`admin`）。科研人员通过未登录页自助注册，由 `SECURITY DEFINER` 函数 `register_researcher_account(...)` 按 `{部门代码}{YYYY}{001}` 并发安全生成终身唯一工号；管理员仅由数据库所有者通过 `app.accounts` CLI 维护。常规 API 始终以最小权限角色 `research_app` 运行（无 `app_users` 直接写权限、无 `researchers` 直接插入权限），写入请求均受 `APP_ORIGIN` 同源校验保护。
+- **个人中心与账号自维护**：点击顶栏头像/用户信息区打开「个人中心 / 账号设置」弹窗。科研人员可查看只读档案并自助修改本人联系电话与电子邮箱（`PATCH /api/auth/profile`）；管理员与科研人员均可通过 `POST /api/auth/change-password` 修改密码（保留首尾空白，科研人员 8–512 位、管理员 12–512 位，经 `SECURITY DEFINER` 函数 `change_own_password(...)` 安全写入）。注册、管理员编辑人员与个人资料共享统一邮箱格式校验。
+- **项目台账与四态经费审计**：项目编号按上海日期加 4 位流水原子生成（`next_project_no()`）；支持跨部门负责、按负责人（「仅看我的项目」）/ 部门 / 级别 / 结题与五态审计组合筛选、命令面板全局检索及按筛选条件导出 CSV。经费审计采用四态状态机（`未申请 / 待审计 / 已通过 / 未通过`）并强制先待审再审核；状态变更由触发器同事务自动写入 `audit_history`，跨表起止日期由前置触发器校验。
+- **多终端实时同步（PostgreSQL `LISTEN/NOTIFY` + SSE）**：在 `departments`、`researchers`、`projects`、`closures` 上建立语句级后置触发器，仅在事务 `COMMIT` 时通过 `pg_notify('research_changes', ...)` 发出通知（回滚事务不发通知）。FastAPI 以单条异步 `LISTEN` 连接经需登录的 `GET /api/events`（SSE）向在线客户端扇出推送；前端通过同路径无闪烁刷新同步列表、总览图表与已打开的项目详情抽屉，不打断正在编辑的表单。
+- **可视化总览与响应式适配**：总览页展示经费总额、项目总数、已结题与待审计指标卡、部门经费/项目柱图与四态审计分布环图；适配桌面端（`1440×900`）与移动端（`390×844` 底部导航与全屏抽屉），日期选择器采用纯整数与 `Date.UTC` 消除时区偏移。
 
 ## 本机开发
 
@@ -34,7 +51,11 @@
     psql -h 127.0.0.1 -p 5432 -U postgres -W -d research_projects < backend/sql/002_seed.sql
     psql -h 127.0.0.1 -p 5432 -U postgres -W -d research_projects < backend/sql/003_app_grants.sql
 
-样例项目、部门和科研人员均为虚构数据。已有旧版数据库升级到“科研人员 / 管理员”双角色及四态审计状态时，先用 `pg_dump` 备份，再执行增量迁移脚本 `backend/sql/004_user_system_and_audit_status.sql`。
+样例项目、部门和科研人员均为虚构数据。已有旧版数据库升级时，请先用 `pg_dump` 备份，再按需依次执行幂等增量迁移脚本：
+
+- `backend/sql/004_user_system_and_audit_status.sql`：升级为“科研人员 / 管理员”双角色及四态经费审计状态。
+- `backend/sql/005_account_self_service_and_leader_idx.sql`：补充 `projects(leader_id)` 索引并新增 `change_own_password(...)` 安全函数及授权。
+- `backend/sql/006_realtime_notify_triggers.sql`：为 4 张核心业务表新增语句级 `NOTIFY` 触发器以支持多终端实时同步。
 
 系统管理员账号不可通过页面注册，仅由数据库所有者运行 `app.accounts` 创建；如需为种子数据中已有科研人员（如工号 `R2021001`）开通或重置演示登录账号，也可通过 `--employee-no` 绑定：
 
@@ -54,6 +75,8 @@
 - 科研总览从 `GET /api/dashboard` 读取审计和项目级别统计，发起 `GET /api/projects?sort=pending_first&page_size=5` 显示待审优先、按录入时间倒序的项目。
 - 项目台账使用 `GET /api/projects` 分页，可通过 `closure_status=closed|open` 和 `leader_id` 筛选。导出沿用筛选条件，点击后获取全部匹配页。
 - 科研人员页面使用 `GET /api/researchers?include_project_stats=true` 同时读取人员名录、主持项目数和经费合计。编辑表单和全局搜索可使用默认的名录接口。
+- 个人中心与账号设置使用 `GET /api/auth/me`、`PATCH /api/auth/profile`（科研人员维护本人联系方式）与 `POST /api/auth/change-password`（通用改密）。
+- 实时变更订阅使用 `GET /api/events`（SSE 长连接，需登录），接收 PostgreSQL `LISTEN/NOTIFY` 事务提交事件并触发前端无闪烁静默刷新。
 
 ## 云服务器部署
 
