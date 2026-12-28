@@ -1,7 +1,29 @@
+# Local configuration and credentials
 .env
 .env.*
-.env.local
 !.env.example
+.envrc
+.pgpass
+.ssh/
+id_ed25519
+id_rsa
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+/.ignore
+
+# Database exports and local history backups
+backups/
+*.dump
+*.dump.gz
+/*.sql
+*_backup.sql
+*.dump.sql
+*.sql.gz
+*.bundle
+
 .venv/
 venv/
 __pycache__/
