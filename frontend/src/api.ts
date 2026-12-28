@@ -28,6 +28,7 @@ export type Researcher = {
   title: string | null;
   email?: string | null;
   phone?: string | null;
+  joined_at?: string | null;
 };
 export type ResearcherWithStats = Researcher & { project_count: number; total_budget: string };
 export const researcherTitles = ["教授", "副教授", "讲师", "助教", "研究员", "副研究员"] as const;
@@ -115,6 +116,7 @@ export async function api<T>(
           title: "职称",
           email: "电子邮箱",
           phone: "联系电话",
+          joined_at: "入职日期",
           start_date: "开始日期",
           end_date: "结束日期",
           actual_end_date: "实际结束日期",

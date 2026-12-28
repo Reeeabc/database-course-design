@@ -7,7 +7,7 @@ import { Card, Empty, Input, Select, TableSkeleton, detailValue } from "./compon
 import { SegmentedControl, type SegmentedOption } from "./components/ui/SegmentedControl";
 import { type ToastTone } from "./components/ui/Toast";
 import { downloadCsv } from "./utils/exportCsv";
-import { ArrowDownUp, ArrowUpRight, Pencil, Search, X } from "lucide-react";
+import { ArrowDownUp, ArrowUpRight, Mail, Pencil, Phone, Search, X } from "lucide-react";
 
 const DirectoryEditor = lazy(() => import("./DirectoryEditor"));
 
@@ -58,7 +58,7 @@ export default function Researchers({
         (item) =>
           (!researcherDepartment || String(item.department_id) === researcherDepartment) &&
           (researcherTitle === "全部" || item.title?.trim() === researcherTitle) &&
-          matches(item.name, item.employee_no, item.title, departmentNames.get(item.department_id)),
+          matches(item.name, item.employee_no, item.title, item.email, item.phone, departmentNames.get(item.department_id)),
       )
       .map((researcher) => ({
         researcher,
@@ -89,12 +89,15 @@ export default function Researchers({
   function exportDirectoryCsv() {
     downloadCsv(
       "科研人员业绩表.csv",
-      ["姓名", "工号", "所属部门", "职称", "主持项目数", "累计经费（万元）"],
+      ["姓名", "工号", "所属部门", "职称", "联系电话", "电子邮箱", "入职日期", "主持项目数", "累计经费（万元）"],
       researcherRows.map(({ researcher, projectCount, totalBudget }) => [
         researcher.name,
         researcher.employee_no,
         departmentNames.get(researcher.department_id) || "",
         researcher.title || "",
+        researcher.phone || "",
+        researcher.email || "",
+        researcher.joined_at ? researcher.joined_at.slice(0, 10) : "",
         projectCount,
         totalBudget.toFixed(2),
       ]),
@@ -166,7 +169,7 @@ export default function Researchers({
                   <Input
                     type="text"
                     aria-label="筛选科研人员"
-                    placeholder="筛选姓名、工号或部门"
+                    placeholder="筛选姓名、工号、部门或联系方式"
                     value={keyword}
                     onChange={(event) => {
                       const value = event.target.value;
@@ -201,13 +204,19 @@ export default function Researchers({
                     <th scope="col">工号</th>
                     <th scope="col">所属部门</th>
                     <th scope="col">职称</th>
+                    <th scope="col">联系方式</th>
+                    <th scope="col">入职日期</th>
                     <th scope="col">主持项目</th>
                     <th scope="col" className="table-budget">累计经费（万元）</th>
                     {admin && <th scope="col" className="table-actions">操作</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {pagedResearchers.map(({ researcher: item, projectCount, totalBudget }) => (
+                  {pagedResearchers.map(({ researcher: item, projectCount, totalBudget }) => {
+                    const phone = item.phone?.trim() || "";
+                    const email = item.email?.trim() || "";
+                    const joinedDate = item.joined_at ? item.joined_at.slice(0, 10).replaceAll("-", ".") : null;
+                    return (
                     <tr key={item.id}>
                       <td>
                         <span className="leader">
@@ -229,6 +238,27 @@ export default function Researchers({
                           </span>
                         ) : detailValue(item.title)}
                       </td>
+                      <td>
+                        {phone || email ? (
+                          <div className="researcher-contact">
+                            {phone && (
+                              <span className="researcher-contact-phone">
+                                <Phone size={12} strokeWidth={1.85} aria-hidden="true" />
+                                <span>{phone}</span>
+                              </span>
+                            )}
+                            {email && (
+                              <span className="researcher-contact-email" title={email}>
+                                <Mail size={12} strokeWidth={1.85} aria-hidden="true" />
+                                <span>{email}</span>
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          detailValue(null)
+                        )}
+                      </td>
+                      <td className="table-date">{detailValue(joinedDate)}</td>
                       <td>
                         {projectCount > 0 && onViewLeaderProjects ? (
                           <button
@@ -254,7 +284,8 @@ export default function Researchers({
                         </td>
                       )}
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

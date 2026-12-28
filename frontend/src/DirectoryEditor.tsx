@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, messageOf, researcherTitles, send, type Department, type Researcher } from "./api";
+import { DatePicker } from "./components/ui/DatePicker";
 import { Modal } from "./components/ui/DialogFrame";
 import * as Dialog from "./components/ui/dialog";
 import { Button, ErrorNotice, Field, Input, Select } from "./components/ui/primitives";
@@ -27,6 +28,9 @@ export default function DirectoryEditor({
       employee_no: researcher?.employee_no ?? "",
       department_id: researcher ? String(researcher.department_id) : "",
       title: researcher?.title ?? "",
+      phone: researcher?.phone ?? "",
+      email: researcher?.email ?? "",
+      joined_at: researcher?.joined_at ? researcher.joined_at.slice(0, 10) : "",
     };
   });
   const [error, setError] = useState("");
@@ -46,6 +50,9 @@ export default function DirectoryEditor({
           name: form.name,
           department_id: Number(form.department_id),
           title: form.title,
+          phone: form.phone,
+          email: form.email,
+          joined_at: form.joined_at || null,
         };
     try {
       const isNew = editing === "new";
@@ -141,6 +148,31 @@ export default function DirectoryEditor({
                       <option key={item} value={item}>{item}</option>
                     ))}
                   </Select>
+                </Field>
+                <Field label="联系电话">
+                  <Input
+                    maxLength={30}
+                    value={form.phone}
+                    onChange={(e) => update("phone", e.target.value)}
+                    placeholder="选填"
+                  />
+                </Field>
+                <Field label="入职日期">
+                  <DatePicker
+                    ariaLabel="入职日期"
+                    placeholder="选择入职日期"
+                    value={form.joined_at}
+                    onChange={(val) => update("joined_at", val)}
+                  />
+                </Field>
+                <Field label="电子邮箱" wide>
+                  <Input
+                    type="email"
+                    maxLength={254}
+                    value={form.email}
+                    onChange={(e) => update("email", e.target.value)}
+                    placeholder="name@example.edu.cn"
+                  />
                 </Field>
               </>
             )}

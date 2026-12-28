@@ -1446,6 +1446,45 @@ a:hover { text-decoration: underline; }
 .researcher-title[data-tone="professor"] { border-color: #e7dbfb; background: #f5effd; color: #6d3da8; }
 .researcher-title[data-tone="associate"] { border-color: #dbe8ff; background: #eff5ff; color: #305ea8; }
 .researcher-title[data-tone="lecturer"] { border-color: #e5e9f0; background: #f2f4f8; color: #475569; }
+.researcher-contact {
+  display: grid;
+  gap: 3px;
+  min-width: 150px;
+  line-height: 1.35;
+}
+.researcher-contact-phone,
+.researcher-contact-email {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.researcher-contact-phone {
+  color: var(--body);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.researcher-contact-email {
+  color: var(--muted);
+  font-size: 12px;
+}
+.researcher-contact-email > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 210px;
+}
+.researcher-contact svg {
+  flex: none;
+  color: var(--placeholder);
+}
+.table-date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 13px;
+}
 @media (max-width: 767px) {
   .department-overview { gap: 12px; margin-bottom: 16px; }
   .researcher-title-filters { padding-inline: 16px; }
