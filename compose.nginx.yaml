@@ -44,6 +44,7 @@ services:
 
   api:
     <<: *app
+    image: ${RESEARCH_LIVE_API_IMAGE:-${RESEARCH_API_IMAGE:-research-projects-api:local}}
     build:
       context: .
       dockerfile: backend/Dockerfile

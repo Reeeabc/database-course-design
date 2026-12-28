@@ -104,6 +104,8 @@ PYTHONPATH=backend .venv/bin/python -m unittest discover -s backend/tests -v
 
 **已有 Nginx 的服务器**请使用[独立站点部署指南](deploy/README.md)和 `compose.nginx.yaml`。该方案复用 80/443，API 仅绑定 `127.0.0.1:18001`，PostgreSQL 18 使用独立卷且不发布端口。部署脚本支持随机密钥生成、空库初始化、定时备份与恢复校验。不要同时启动下方的 Caddy。
 
+首次上线并验收后，可按 [GitHub Actions 日常更新指南](deploy/README.md#5-github-actions-日常更新) 配置受限发布。默认只运行检查和构建。
+
 公网注册应设置 `REGISTER_INVITE_CODE`，科研人员账号上限由 `MAX_RESEARCHER_ACCOUNTS` 控制。登录失败退避、IP 限流与注册规则见[后端文档](backend/README.md#登录与注册保护)。
 
 ### 独占 80/443 的 Caddy 部署

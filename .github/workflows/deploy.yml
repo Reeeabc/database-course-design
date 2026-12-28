@@ -1,0 +1,108 @@
+name: Check and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Build and test the API image
+        run: |
+          image="research-projects-api:ci-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          docker build -f backend/Dockerfile -t "$image" .
+          docker run --rm --network none -v "$PWD/backend/tests:/app/backend/tests:ro" \
+            "$image" python -m unittest discover -s tests -v
+          python3 -m unittest discover -s deploy/tests -v
+      - name: Check and build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npx --no-install tsc --noEmit
+          npm run build
+      - name: Package the tested image and static files
+        run: |
+          version="$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          printf '%s\n' "$version" > version
+          docker save -o api.tar "research-projects-api:ci-$version"
+          tar -czf release.tar.gz version api.tar -C frontend dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release.tar.gz
+          retention-days: 2
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  deploy:
+    needs: build
+    if: >-
+      github.repository == 'Reeeabc/database-course-design' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      vars.DEPLOY_ENABLED == 'true'
+    environment: production
+    concurrency:
+      group: research-production
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Reject obsolete builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          test "$GITHUB_SHA" = "$head_sha"
+      - name: Attest the release
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release.tar.gz
+      - name: Stream the signed release to the forced command
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          [[ $DEPLOY_HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ $DEPLOY_PORT =~ ^[0-9]{1,5}$ && $DEPLOY_USER =~ ^[a-z_][a-z0-9_-]*$ ]]
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -rf -- "$keys"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$keys/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$keys/hosts"
+          unset DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS
+          {
+            printf '%s %s\n' "$GITHUB_SHA" "$(stat -c %s "$BUNDLE")"
+            cat "$BUNDLE" release.tar.gz
+          } | ssh -F /dev/null -T -i "$keys/key" -p "$DEPLOY_PORT" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$keys/hosts" -o GlobalKnownHostsFile=/dev/null \
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+            "$DEPLOY_USER@$DEPLOY_HOST" release

@@ -112,3 +112,63 @@ checkdb=research_restore_$(date +%s)
 ```
 
 更新前先备份，保留旧版静态目录、API 镜像标签和站点配置。仅更新本项目文件，切勿覆盖 `.env.nginx`。构建或载入新镜像后执行 `"${dc[@]}" up -d --no-deps --no-build --wait api`，验证后切换静态目录。若失败，恢复旧目录，将 `RESEARCH_API_IMAGE` 指回保留的旧镜像并重新创建 API。数据库变更须另行备份、评估回滚并手动迁移。本次安全加固无需数据库迁移。禁止自动重放初始化 SQL、移除持久卷或覆盖宿主机数据库。
+
+## 5. GitHub Actions 日常更新
+
+[工作流](../.github/workflows/deploy.yml)只在推送到 `main` 或从该分支手动运行时构建。未启用发布时也会测试 API 镜像和发布脚本，检查前端类型并打包。构建任务不接触部署密钥。归档在 GitHub 保留两天，公开仓库的产物按公开内容对待。
+
+### GitHub 设置
+
+1. 在 Settings → Environments 新建 `production`。Deployment branches and tags 选择 Selected branches and tags，添加 **Branch** 类型的 `main`，不要添加同名标签。见 [GitHub 环境保护规则](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)。
+2. 在 Settings → Rules → Rulesets 为默认分支启用 Active 分支规则，至少禁止强推和删除。限制可向 `main` 写入的人员，重点审查工作流变更。有协作者时建议要求 PR 审核。环境分支限制和分支保护是两项独立设置。
+3. 在 Settings → Secrets and variables → Actions 的 Variables 页配置仓库变量。两个 Secret 单独放入 `production` 环境，切勿把私钥填入 Variables。
+
+| 配置 | 位置 | 内容 |
+| --- | --- | --- |
+| `DEPLOY_HOST`、`DEPLOY_PORT`、`DEPLOY_USER` | Repository variables | 已核验的 SSH 主机、端口和用户名 |
+| `DEPLOY_SSH_KEY` | Environment secret | 本项目专用的无口令 Ed25519 私钥全文，保留换行。运维密钥留在本机 |
+| `DEPLOY_KNOWN_HOSTS` | Environment secret | 已从可信渠道核对的 OpenSSH 主机记录，例如 `host ssh-ed25519 公钥`。非 22 端口使用 `[host]:port` |
+| `DEPLOY_ENABLED` | Repository variable | **最后才设置**。缺省或 `false` 时仅构建，`true` 时允许发布到已保护的 `main` |
+
+### 服务器一次性接入
+
+先完成上文的首次上线、站点验收和备份恢复验证。以下适用于 **Linux amd64**，需 Python 3.10+ 和支持下述离线验证参数的 GitHub CLI。服务器不需要 GitHub 访问令牌。确认已安装当前版本的 `compose.nginx.yaml`、`deploy/backup.sh` 和 [deploy/receive.py](receive.py)，并确保这些文件、生产配置、站点目录及父目录仅能由 root 修改。接收脚本不会自动更新这些文件。
+
+在可信管理机运行 `gh attestation trusted-root > trusted_root.jsonl`，经运维通道将文件交给服务器管理员，安装到 `/opt/research-projects/trusted_root.jsonl`。按 [GitHub 离线验证指南](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/verify-attestations-offline) 定期刷新信任根。接收端固定校验仓库名和 ID、工作流路径、来源分支、提交 SHA 及 GitHub 托管的 Runner。换仓库或重命名工作流要单独审核并更新接收端。
+
+下列命令在 root 的 Bash 会话中执行一次。确认 `research-projects-api:live`、`:previous`、`:ci-*` 标签专供本项目使用。首次把静态目录改为软链接时有短暂切换窗口，建议在站点正式开放前完成。
+
+```bash
+set -euo pipefail
+cd /opt/research-projects
+dc=(docker compose --env-file .env.nginx -f compose.nginx.yaml)
+web=/var/www/research-projects
+test -s trusted_root.jsonl
+test -s "$web/dist/index.html" && test ! -L "$web/dist" || exit 1
+test ! -e "$web/releases/0-0" || exit 1
+if grep -q '^RESEARCH_LIVE_API_IMAGE=' .env.nginx; then exit 1; fi
+current=$(docker inspect -f '{{.Image}}' "$("${dc[@]}" ps -q api)")
+docker tag "$current" research-projects-api:live
+printf '\nRESEARCH_LIVE_API_IMAGE=research-projects-api:live\n' >> .env.nginx
+"${dc[@]}" config --quiet
+install -d -m 0755 "$web/releases"
+mv -T "$web/dist" "$web/releases/0-0"
+ln -sT "$web/releases/0-0" "$web/dist"
+curl -fsS http://127.0.0.1:18001/api/health
+```
+
+`RESEARCH_LIVE_API_IMAGE` 仅覆盖 API。管理工具仍使用初装时受控的 `RESEARCH_API_IMAGE` 或默认本地镜像，避免让自动发布的应用镜像获得数据库所有者权限。
+
+在 SSH 用户的 `~/.ssh/authorized_keys` **追加**一行受限公钥，保留原有运维入口。替换末尾的公钥占位符，禁止单独追加裸公钥。下例适用于已有免密 sudo 的运维账号。不要为此授予新账号完整 sudo 权限。
+
+```text
+restrict,command="test \"$SSH_ORIGINAL_COMMAND\" = release && exec /usr/bin/sudo -n /usr/bin/env -i HOME=/root PATH=/usr/local/bin:/usr/bin:/bin /usr/bin/python3 -I /opt/research-projects/deploy/receive.py" ssh-ed25519 替换为专用公钥数据 research-projects-production
+```
+
+### 启用与故障处理
+
+确认默认分支已经包含工作流，构建通过，服务器已就绪。设置仓库变量 `DEPLOY_ENABLED=true`，在 Actions → Check and deploy → Run workflow 选择 `main` 验证。随后每次推送到 `main` 都会自动运行。若显示部署跳过，检查开关、分支保护和仓库名。停用开关只阻止后续发布，紧急吊销需移除服务器上对应的受限公钥。
+
+- 发布任务串行执行。接收端在校验签名后按工作流运行序号和尝试次数拒绝旧包，先备份再载入镜像。仅用 `--no-deps --no-build` 更新 API。数据库迁移、Nginx 配置和证书变更仍由管理员独立处理。
+- API 健康和邀请码检查通过后才原子切换 `dist`。失败时保留旧前端并尝试恢复旧 API。若中断或恢复失败，核对 `dist` 指向和容器状态，将 `research-projects-api:previous` 重新标记为 `research-projects-api:live` 并单独重建 API。先确认标签对应正确版本。不要重放初始化脚本。
+- 每次发布后验证原网站、新站首页和 `/api/health`。观察磁盘用量，按需人工清理本项目已确认不再需要的旧版本目录和 `:ci-*` 标签，保留当前及回退版本。不得全局清理 Docker 资源。
