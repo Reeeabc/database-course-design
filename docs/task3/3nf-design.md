@@ -69,7 +69,7 @@ closures 保存当前经费审计状态（`audit_status`：`NULL` 表示未申�
 
 历史写入和结题状态更新处于同一数据库事务中。若历史记录写入失败，原状态更新应一并回滚。报告验收应分别用应用页面和 SQL 客户端修改状态，再查询 audit_history 核对结果。
 
-除审计历史触发器外，数据库还通过 `closures_actual_end_date_check` 和 `projects_start_date_closure_check` 两个前置触发器维护跨表日期约束，确保项目的实际结束日期（`closures.actual_end_date`）不早于项目开始日期（`projects.start_date`）；同时在 `closures` 上通过 `CHECK` 约束保证审计通过时已填实际结束日期、审计未通过时清空实际结束日期与结题评价、未填实际结束日期时不评定结题等级，以及不写入全空结题记录。此外，在 `departments`、`researchers`、`projects`、`closures` 四张表上设置了语句级后置触发器（`*_notify_change`），调用 `notify_research_change()` 经 `pg_notify('research_changes', ...)` 仅在事务提交后推送变更主题（回滚事务不会发出通知），配合 FastAPI 的 `LISTEN` 与 SSE 接口 `/api/events` 实现多终端实时同步。
+除审计历史触发器外，数据库还通过 `closures_actual_end_date_check` 和 `projects_start_date_closure_check` 两个前置触发器维护跨表日期约束，确保项目的实际结束日期（`closures.actual_end_date`）不早于项目开始日期（`projects.start_date`）；同时在 `closures` 上通过 `CHECK` 约束保证审计通过时已填实际结束日期、审计未通过时实际结束日期和等级为空（允许保留文字反馈）、未填实际结束日期时不评定结题等级，以及不写入全空结题记录。此外，在 `departments`、`researchers`、`projects`、`closures` 四张表上设置了语句级后置触发器（`*_notify_change`），调用 `notify_research_change()` 经 `pg_notify('research_changes', ...)` 仅在事务提交后推送变更主题（回滚事务不会发出通知），配合 FastAPI 的 `LISTEN` 与 SSE 接口 `/api/events` 实现多终端实时同步。
 
 在权限与结题状态流转上，系统采用「科研人员（`researcher`） + 系统管理员（`admin`）」双角色模型：
 
@@ -81,6 +81,6 @@ closures 保存当前经费审计状态（`audit_status`：`NULL` 表示未申�
 
 ## E-R 模型与报告截图
 
-可直接在报告中插入 research-projects-erd.svg，也可编辑 research-projects-erd.mmd 并从 Mermaid CLI 或支持 Mermaid 的编辑器重新生成图形。
+可直接在报告中插入 [E-R 图](research-projects-erd.svg)，也可编辑 [Mermaid 源文件](research-projects-erd.mmd) 并从 Mermaid CLI 或支持 Mermaid 的编辑器重新生成图形。
 
 本机实测结果、SQL 验证语句和界面截图见[运行验收记录](verification.md)。

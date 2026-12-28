@@ -1,5 +1,7 @@
 # 在已有 Nginx 的主机上部署
 
+本仓库生产环境使用本方案。首次搭建从第 1 节开始，已上线的站点直接查看[备份与回退](#4-备份恢复和版本回退)和[日常更新](#5-github-actions-日常更新)。独占端口的新服务器也可选择 [Caddy](caddy.md)。
+
 本方案复用 80/443，按独立子域名分流。仅新增一个 Nginx 站点，既有站点、宿主机 8000 后端和 5432 数据库保持原样。全程使用根目录的 `compose.nginx.yaml`，不要与默认的 Caddy 编排合并。无需新增公网入站规则。
 
 | 组件 | 边界 |
@@ -111,7 +113,7 @@ checkdb=research_restore_$(date +%s)
   "SELECT count(*) FROM projects; SELECT count(*) FROM audit_history; SELECT count(*) FROM pg_trigger WHERE tgname LIKE '%notify_change';"
 ```
 
-更新前先备份，保留旧版静态目录、API 镜像标签和站点配置。仅更新本项目文件，切勿覆盖 `.env.nginx`。构建或载入新镜像后执行 `"${dc[@]}" up -d --no-deps --no-build --wait api`，验证后切换静态目录。若失败，恢复旧目录，将 `RESEARCH_API_IMAGE` 指回保留的旧镜像并重新创建 API。数据库变更须另行备份、评估回滚并手动迁移。本次安全加固无需数据库迁移。禁止自动重放初始化 SQL、移除持久卷或覆盖宿主机数据库。
+更新前先备份，保留旧版静态目录、API 镜像标签和站点配置。仅更新本项目文件，切勿覆盖 `.env.nginx`。构建或载入新镜像后执行 `"${dc[@]}" up -d --no-deps --no-build --wait api`，验证后切换静态目录。手动部署失败时恢复旧目录，将 `RESEARCH_API_IMAGE` 指回保留的旧镜像并重新创建 API。**已接入 Actions 时，`RESEARCH_LIVE_API_IMAGE` 优先**，请按第 5 节核对 `:live` 和 `:previous`，仅改 `RESEARCH_API_IMAGE` 不会切换线上 API。数据库变更须另行备份、评估回滚并手动迁移。禁止自动重放初始化 SQL、移除持久卷或覆盖宿主机数据库。
 
 ## 5. GitHub Actions 日常更新
 
@@ -120,6 +122,22 @@ checkdb=research_restore_$(date +%s)
 构建期间若 `main` 有新提交，发布前会比对差异。仅有文档变化时原构建可继续。发现其他变化或比对结果达到 300 个文件时会停止，以免遗漏被截断的差异。若因此没有新版本上线，核对最新提交后可手动运行。
 
 未启用发布时也会测试 API 镜像和发布脚本，检查前端类型并打包。构建任务不接触部署密钥。归档在 GitHub 保留两天，公开仓库的产物按公开内容对待。
+
+### 核对线上版本
+
+在 [Actions 运行记录](https://github.com/Reeeabc/database-course-design/actions/workflows/deploy.yml) 中查找最近一次 **deploy 任务成功** 的运行，记录运行号和尝试次数。在服务器管理会话中执行以下只读检查。
+
+```bash
+cd /opt/research-projects
+dc=(docker compose --env-file .env.nginx -f compose.nginx.yaml)
+readlink /var/www/research-projects/dist
+docker inspect --format '{{.Image}}' "$("${dc[@]}" ps -q api)"
+docker image inspect --format '{{.Id}}' research-projects-api:live
+curl -fsS http://127.0.0.1:18001/api/health
+curl -fsS http://127.0.0.1:18001/api/auth/registration-config
+```
+
+例如，第 4 次运行首次尝试对应 `releases/4-1` 和 `research-projects-api:ci-4-1`。正常发布后，运行中容器的镜像 ID 应与 `:live` 及对应 `:ci-*` 标签一致，两个接口分别返回 `status=ok`、`invite_required=true`。纯文档提交不会产生新版本。
 
 ### GitHub 设置
 

@@ -10,13 +10,7 @@ FastAPI 服务使用 SQLAlchemy Core 和 Psycopg 3 连接 PostgreSQL。当前开
 2. `backend/sql/002_seed.sql` 添加虚构的演示部门、人员和项目。
 3. `backend/sql/003_app_grants.sql` 为 `research_app` 授予应用所需最小权限。
 
-若需在**已有旧版数据库**上无损升级，请先执行 `pg_dump` 备份，再按需依次运行幂等增量迁移脚本：
-
-- `backend/sql/004_user_system_and_audit_status.sql`：升级为“科研人员 / 管理员”双角色及四态经费审计状态。
-- `backend/sql/005_account_self_service_and_leader_idx.sql`：补充 `projects(leader_id)` 索引、新增 `change_own_password(BIGINT, VARCHAR)` 安全函数并授予 `research_app` 执行权。
-- `backend/sql/006_realtime_notify_triggers.sql`：在 `departments / researchers / projects / closures` 补齐语句级 `AFTER INSERT/UPDATE/DELETE` 触发器，于事务提交时通过 `pg_notify('research_changes', ...)` 广播变更事件。
-
-例如，在 PostgreSQL 容器主机可达的 shell 中执行：
+以下命令仅适用于初次安装的空库。跳过第二步可省略演示数据，之后需先创建管理员并添加部门。详见[本机开发](../README.md#本机开发)。
 
 ```sh
 psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f backend/sql/001_schema.sql
@@ -26,9 +20,17 @@ psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f
 
 `003_app_grants.sql` 假定登录角色 `research_app` 已经创建。该角色可读写部门、项目和结题表，对科研人员表仅保留查询与更新权限（不允许直接插入），可读取审计历史和账号表，并可调用 `next_project_no()`、`register_researcher_account(...)` 与 `change_own_password(BIGINT, VARCHAR)` 安全函数。科研人员自助注册经 `SECURITY DEFINER` 函数原子按部门生成 `{部门代码}{YYYY}{001}` 工号并固定写入 `role = 'researcher'`；自助修改密码经 `change_own_password(...)` 仅更新自身密码摘要，不向应用开放 `app_users` 写权限；管理员账号仅通过数据库所有者连接维护。项目编号由数据库函数按上海日期加四位日流水原子生成。
 
+## 已有数据库升级
+
+当前建表脚本已包含以下变更。旧库先核对已应用的版本，用 `pg_dump` 备份并验证恢复，确认回滚方式后按顺序补齐缺失的迁移。自动部署不会执行这些脚本。
+
+- `backend/sql/004_user_system_and_audit_status.sql`：升级为“科研人员 / 管理员”双角色及四态经费审计状态。
+- `backend/sql/005_account_self_service_and_leader_idx.sql`：补充 `projects(leader_id)` 索引、新增 `change_own_password(BIGINT, VARCHAR)` 安全函数并授予 `research_app` 执行权。
+- `backend/sql/006_realtime_notify_triggers.sql`：在 `departments / researchers / projects / closures` 补齐语句级 `AFTER INSERT/UPDATE/DELETE` 触发器，于事务提交时通过 `pg_notify('research_changes', ...)` 广播变更事件。
+
 ## 配置与启动
 
-复制 `.env.example` 内容到进程环境。需要设置：
+API 读取进程环境变量。按[本机开发说明](../README.md#本机开发)创建并加载 `.env.local`。容器编排使用独立配置，本机直接启动 API 时请使用本机可达的数据库地址。
 
 - `DATABASE_URL`：应用数据库连接，使用 SQLAlchemy Psycopg 格式 `postgresql+psycopg://user:password@host:5432/research_projects`。
 - `SESSION_SECRET`：至少 32 字节的随机密钥。
@@ -47,11 +49,15 @@ psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f
 - 频控和锁定使用单进程内存，各表最多保存 8192 个键，达到上限会淘汰旧记录。重启后清空，部署使用单 worker。扩容到多实例前需共享计数状态。密码生成、验证及改密共用两个 scrypt 计算名额。
 - 认证请求格式错误时保留字段定位和错误提示，不回传原始输入。禁止在 URL、日志、截图或前端环境变量中保存邀请码、密码或会话密钥。
 
-安装依赖并从仓库根目录启动：
+### 启动开发服务
 
-```sh
-python -m pip install -r backend/requirements.txt
-uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+在仓库根目录安装依赖并配置好本机环境后，运行以下命令。
+
+```bash
+set -a
+source .env.local
+set +a
+.venv/bin/python -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
 ```
 
 前端开发服务器应把 `/api` 代理到 `http://127.0.0.1:8000`。生产环境由同源反向代理将 `/api` 转发给 FastAPI。
@@ -60,26 +66,35 @@ uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
 
 系统管理员账号不可通过页面注册，仅由数据库所有者通过 `app.accounts` 命令行发放；科研人员统一通过未登录页面调用 `POST /api/auth/register` 自助注册（密码长度 8 至 512 位），也可在需要为既有工号补建或重置账号时使用命令行绑定 `--employee-no`。
 
-从 `backend/` 目录运行下列命令（`ACCOUNT_DATABASE_URL` 需为数据库所有者连接；未启用 `--password-stdin` 时隐藏输入密码，不写入命令参数）：
+激活虚拟环境后从 `backend/` 目录运行下列命令（`ACCOUNT_DATABASE_URL` 需为数据库所有者连接；未启用 `--password-stdin` 时隐藏输入密码，不写入命令参数）：
 
 ```sh
 python -m app.accounts upsert admin --role admin
 python -m app.accounts upsert r2021001 --role researcher --employee-no R2021001
 ```
 
+**先核对用户名和工号。** `upsert` 对同名账号会重设密码、更新角色和人员绑定，并重新启用账号。仅在专用管理会话中设置数据库所有者连接，示例见[首次登录](../README.md#4-首次登录)。
+
 命令行设置的密码长度为 12 至 512 个字符，首尾空白也是密码的一部分。所有密码均以带随机盐的 `scrypt` 哈希存储。
 
 ## API
 
+- 健康与注册配置包括 `GET /api/health`（执行数据库查询后返回 `{"status":"ok"}`）和 `GET /api/auth/registration-config`（只返回 `invite_required`）。
 - 登录、自助注册与个人中心：`GET /api/auth/departments`（公开最小部门列表）、`POST /api/auth/register`、`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/change-password`（管理员 12–512 位、科研人员 8–512 位，保留首尾空格）、`PATCH /api/auth/profile`（仅科研人员自维护本人 `phone` 与 `email`）、`POST /api/auth/logout`。
 - 项目：`GET /api/projects`、`GET /api/projects/{project_no}`、`POST /api/projects`、`PATCH /api/projects/{project_no}`。
 - 结题与审计：`PUT /api/projects/{project_no}/closure`。
 - 审计历史：`GET /api/projects/{project_no}/audit-history`。
-- 总览：`GET /api/dashboard`（返回四态 `audit_counts` 及严格按审计通过统计的 `closed_count`）。
-- 部门与科研人员：`GET/POST/PATCH /api/departments`、`GET/PATCH /api/researchers`（`POST /api/researchers` 统一禁用并返回 `403`，编辑人员时工号保持不变）。
+- 总览：`GET /api/dashboard`（返回四态 `audit_counts` 及按审计通过且有实际结束日期统计的 `closed_count`）。
+- 部门与科研人员：`GET/POST /api/departments`、`PATCH /api/departments/{department_id}`、`GET /api/researchers`、`PATCH /api/researchers/{researcher_id}`（`POST /api/researchers` 统一禁用并返回 `403`，编辑人员时工号保持不变）。
 - 实时变更推送：`GET /api/events`（需登录，基于 PostgreSQL `LISTEN/NOTIFY` 的 SSE `text/event-stream`，进程内复用单条数据库监听连接并自动重连、发送心跳与限制最大订阅数）。
 
-权限与安全边界：
+### 页面查询
+
+- 总览用 `GET /api/projects?sort=pending_first&page_size=5` 展示待审优先的项目。台账支持 `closure_status=closed|open`、`audit_status`、`department_id`、`level` 和 `leader_id` 组合筛选，CSV 导出沿用筛选条件并读取全部匹配页。
+- 人员页用 `GET /api/researchers?include_project_stats=true` 同时获取名录、主持项目数和经费合计。编辑表单与全局搜索使用默认名录。
+
+### 权限与安全边界
+
 - 除健康检查、公开部门列表、注册配置与注册/登录接口外，所有业务读取及实时订阅（`GET /api/events`）均要求登录。
 - `researcher`（科研人员）可浏览全站信息、通过 `PATCH /api/auth/profile` 更新本人联系方式及通过 `POST /api/auth/change-password` 修改本人密码；可新建本人负责的项目、在未申请或未通过状态编辑本人项目基本信息，并提交/重提结题申请（仅可选 `none / pending`，不可修改 `grade / evaluation`）；不能编辑部门或其他科研人员信息。
 - `admin`（系统管理员）可通过 `POST /api/auth/change-password` 修改本人密码（12–512 位），不可调用 `PATCH /api/auth/profile`（返回 `403`）；可维护部门、既有科研人员与全部项目，并按“必须先经待审计”规则执行 `pending -> pass / fail` 与 `pass -> fail` 审核。
@@ -91,7 +106,7 @@ python -m app.accounts upsert r2021001 --role researcher --employee-no R2021001
 安装后端依赖后，从仓库根目录运行回归测试（覆盖认证限流和退避、邀请码、注册名额、密码并发上限、注册校验、共享邮箱校验、修改密码角色长度与首尾空格保留、个人档案更新权限边界、实时推送解析/扇出与连接上限、系统内禁建人员、双角色项目与结题权限隔离、管理员严格审计流转及数据库约束映射，无需连接数据库）：
 
 ```sh
-PYTHONPATH=backend python -m unittest discover -s backend/tests -v
+PYTHONPATH=backend .venv/bin/python -m unittest discover -s backend/tests -v
 ```
 
 多表查询、权限和触发器的实测结果见[任务三运行验收记录](../docs/task3/verification.md)。
