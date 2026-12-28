@@ -9,11 +9,11 @@ function parseYMD(value: string): { year: number; month: number; day: number } |
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
-  const probe = new Date(year, month - 1, day);
+  const probe = new Date(Date.UTC(year, month - 1, day));
   if (
-    probe.getFullYear() !== year ||
-    probe.getMonth() !== month - 1 ||
-    probe.getDate() !== day
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
   ) {
     return null;
   }
@@ -36,11 +36,11 @@ type CalendarCell = {
 };
 
 function buildCalendarGrid(year: number, month: number): CalendarCell[] {
-  const firstDay = new Date(year, month - 1, 1);
+  const firstDay = new Date(Date.UTC(year, month - 1, 1));
   // Monday = 0, ..., Sunday = 6
-  const lead = (firstDay.getDay() + 6) % 7;
-  const daysInMonth = new Date(year, month, 0).getDate();
-  const prevMonthDays = new Date(year, month - 1, 0).getDate();
+  const lead = (firstDay.getUTCDay() + 6) % 7;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const prevMonthDays = new Date(Date.UTC(year, month - 1, 0)).getUTCDate();
   const prevYear = month === 1 ? year - 1 : year;
   const prevMonth = month === 1 ? 12 : month - 1;
   const nextYear = month === 12 ? year + 1 : year;
@@ -86,8 +86,11 @@ export function DatePicker({
   const [open, setOpen] = useState(false);
   const parsed = parseYMD(value);
   const now = new Date();
-  const [viewYear, setViewYear] = useState(parsed?.year ?? now.getFullYear());
-  const [viewMonth, setViewMonth] = useState(parsed?.month ?? now.getMonth() + 1);
+  const [view, setView] = useState(() => ({
+    year: parsed?.year ?? now.getFullYear(),
+    month: parsed?.month ?? now.getMonth() + 1,
+  }));
+  const { year: viewYear, month: viewMonth } = view;
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
 
   useEffect(() => {
@@ -98,8 +101,7 @@ export function DatePicker({
     if (!open) return;
     const next = parseYMD(value);
     if (next) {
-      setViewYear(next.year);
-      setViewMonth(next.month);
+      setView({ year: next.year, month: next.month });
     }
   }, [open, value]);
 
@@ -132,10 +134,6 @@ export function DatePicker({
   }, [open]);
 
   useEffect(() => {
-    if (disabled && open) setOpen(false);
-  }, [disabled, open]);
-
-  useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
@@ -165,9 +163,17 @@ export function DatePicker({
   const todayDisabled = isOutOfRange(today);
 
   function shiftMonth(delta: number) {
-    const next = new Date(viewYear, viewMonth - 1 + delta, 1);
-    setViewYear(next.getFullYear());
-    setViewMonth(next.getMonth() + 1);
+    setView(({ year, month }) => {
+      const total = year * 12 + (month - 1) + delta;
+      return {
+        year: Math.floor(total / 12),
+        month: ((total % 12) + 12) % 12 + 1,
+      };
+    });
+  }
+
+  function shiftYear(delta: number) {
+    setView(({ year, month }) => ({ year: year + delta, month }));
   }
 
   if (typeof HTMLElement.prototype.showPopover !== "function") {
@@ -239,10 +245,11 @@ export function DatePicker({
           style={pos ?? undefined}
           role="dialog"
           aria-label="选择日期"
+          onMouseDown={(event) => event.preventDefault()}
         >
           <div className="datepicker-head">
             <div className="datepicker-nav">
-              <button type="button" onClick={() => setViewYear((y) => y - 1)} aria-label="上一年">
+              <button type="button" onClick={() => shiftYear(-1)} aria-label="上一年">
                 <ChevronsLeft size={14} strokeWidth={2} />
               </button>
               <button type="button" onClick={() => shiftMonth(-1)} aria-label="上一月">
@@ -254,7 +261,7 @@ export function DatePicker({
               <button type="button" onClick={() => shiftMonth(1)} aria-label="下一月">
                 <ChevronRight size={14} strokeWidth={2} />
               </button>
-              <button type="button" onClick={() => setViewYear((y) => y + 1)} aria-label="下一年">
+              <button type="button" onClick={() => shiftYear(1)} aria-label="下一年">
                 <ChevronsRight size={14} strokeWidth={2} />
               </button>
             </div>
