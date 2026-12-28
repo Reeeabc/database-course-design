@@ -1,7 +1,5 @@
 # 科研项目管理系统
 
-数据库原理与应用课程设计 · 任务 3 · 指导书第 72 张「科研项目基本情况表」
-
 系统把一张科研项目表拆分为部门、科研人员、项目、结题记录等 8 张 PostgreSQL 表。科研人员可以登记项目、提交结题材料，管理员负责经费审计。每次审计状态变化都会留下历史记录，其他已登录终端能同步看到结果。
 
 [本机开发](#本机开发) · [数据库设计与 3NF 推导](docs/task3/3nf-design.md) · [E-R 图](docs/task3/research-projects-erd.svg) · [接口与权限](backend/README.md#api) · [云服务器部署](#云服务器部署) · [运行验收](docs/task3/verification.md)
@@ -19,8 +17,6 @@
 | 提交与审核 | 负责人提交后进入「待审计」，管理员可选「已通过」或「未通过」。未通过的项目需重新提交才能再次审核。管理员也可将已通过的项目复核为未通过。 |
 | 统计与追溯 | 只有审计通过且填写了实际结束日期的项目才计入已结题。详情页显示历史状态和变更时间，总览按部门和审计状态汇总。 |
 | 个人与组织管理 | 科研人员可修改本人电话和邮箱。管理员可维护部门、已有科研人员及全部项目。两种角色都可自行修改密码。 |
-
-**课程演示建议**　在两个独立浏览器会话中分别登录科研人员和管理员。科研人员新建项目并提交结题申请，管理员从台账中筛选待审计项目并审核。回到科研人员窗口，核对详情中的审计历史和总览统计是否同步更新。
 
 ## 系统结构
 
@@ -140,17 +136,4 @@ PYTHONPATH=backend .venv/bin/python -m unittest discover -s backend/tests -v
 
 ## 云服务器部署
 
-| 使用场景 | 入口 |
-| --- | --- |
-| 已有 Nginx 的服务器（当前生产环境） | 使用 [compose.nginx.yaml](compose.nginx.yaml) 和[独立站点部署指南](deploy/README.md)。复用 80/443，API 仅绑定 `127.0.0.1:18001`，PostgreSQL 使用独立卷且不发布端口。 |
-| 可由 Caddy 独占 80/443 的新服务器 | 使用 [compose.yaml](compose.yaml) 和 [Caddy 部署步骤](deploy/caddy.md)。不要在同一主机上同时启动两套入口。 |
-
-### GitHub Actions 自动部署
-
-本仓库已启用 [Check and deploy](https://github.com/Reeeabc/database-course-design/actions/workflows/deploy.yml)。[工作流](.github/workflows/deploy.yml)只从受保护的 `main` 向 `production` 发布。
-
-- **纯文档推送**　若全部改动属于 `**/*.md`、`docs/**` 或 `.handoffs/**`，跳过整个工作流。仍可从 Actions 手动运行。
-- **代码或混合推送**　运行后端和部署测试、前端类型检查与构建，签名后通过受限 SSH 发布。服务器验签、离线构建应用镜像、备份数据库，待 API 健康和邀请码检查通过后切换前端。
-- **需要人工处理的变更**　修改 `backend/requirements.txt` 或 `backend/Dockerfile` 时须先更新服务器基准镜像。数据库迁移、部署脚本、反向代理和证书不会随应用包自动更新。
-
-核对线上版本时查看最近一次成功的 `deploy` 任务，纯文档提交可能使 `main` 领先于线上版本。其他仓库接入前需配置环境、仓库身份和凭据，详见[发布配置与排障](deploy/README.md#5-github-actions-日常更新)及[备份与恢复](deploy/README.md#4-备份恢复和版本回退)。
+当前生产环境使用宿主机 Nginx 和 [compose.nginx.yaml](compose.nginx.yaml)，复用 80/443 端口。API 仅绑定 `127.0.0.1:18001`，PostgreSQL 使用独立卷且不发布端口。详见[独立站点部署指南](deploy/README.md)。
