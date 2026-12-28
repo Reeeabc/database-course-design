@@ -143,11 +143,11 @@ curl -fsS http://127.0.0.1:18001/api/auth/registration-config
 
 1. 在 Settings → Environments 新建 `production`。Deployment branches and tags 选择 Selected branches and tags，添加 **Branch** 类型的 `main`，不要添加同名标签。见 [GitHub 环境保护规则](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)。
 2. 在 Settings → Rules → Rulesets 为默认分支启用 Active 分支规则，至少禁止强推和删除。限制可向 `main` 写入的人员，重点审查工作流变更。有协作者时建议要求 PR 审核。环境分支限制和分支保护是两项独立设置。
-3. 在 Settings → Secrets and variables → Actions 的 Variables 页配置仓库变量。两个 Secret 单独放入 `production` 环境，切勿把私钥填入 Variables。
+3. 在 Settings → Environments → `production` 中配置以下五个 Environment secrets。仓库的 Actions Variables 只保留发布开关。普通变量会在运行日志的步骤环境中明文显示，切勿在那里保存连接参数或密钥。
 
 | 配置 | 位置 | 内容 |
 | --- | --- | --- |
-| `DEPLOY_HOST`、`DEPLOY_PORT`、`DEPLOY_USER` | Repository variables | 已核验的 SSH 主机、端口和用户名 |
+| `DEPLOY_HOST`、`DEPLOY_PORT`、`DEPLOY_USER` | Environment secrets | 已核验的 SSH 主机、端口和用户名，分别保存 |
 | `DEPLOY_SSH_KEY` | Environment secret | 本项目专用的无口令 Ed25519 私钥全文，保留换行。运维密钥留在本机 |
 | `DEPLOY_KNOWN_HOSTS` | Environment secret | 已从可信渠道核对的 OpenSSH 主机记录，例如 `host ssh-ed25519 公钥`。非 22 端口使用 `[host]:port` |
 | `DEPLOY_ENABLED` | Repository variable | **最后才设置**。缺省或 `false` 时仅构建，`true` 时允许发布到已保护的 `main` |
