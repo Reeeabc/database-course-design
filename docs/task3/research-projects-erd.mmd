@@ -12,14 +12,14 @@ erDiagram
         varchar username UK
         varchar password_hash
         varchar role
-        bigint researcher_id FK
+        bigint researcher_id FK,UK
         boolean is_active
         timestamptz created_at
         timestamptz updated_at
     }
 
     RESEARCHER_NO_COUNTERS {
-        bigint department_id PK
+        bigint department_id PK,FK
         integer reg_year PK
         integer last_value
     }
@@ -29,7 +29,9 @@ erDiagram
         varchar code UK
         varchar name UK
         varchar office
-        text description
+        varchar description
+        timestamptz created_at
+        timestamptz updated_at
     }
     RESEARCHERS {
         bigint id PK
@@ -40,6 +42,8 @@ erDiagram
         varchar email
         varchar phone
         date joined_at
+        timestamptz created_at
+        timestamptz updated_at
     }
     PROJECTS {
         char project_no PK

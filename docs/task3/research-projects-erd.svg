@@ -1,17 +1,123 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1560" viewBox="0 0 1680 1560">
-<rect width="1680" height="1560" fill="#f5f7fb"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1410" viewBox="0 0 1800 1410">
+<rect width="1800" height="1410" fill="#f5f7fb"/>
 <text x="80" y="56" font-family="Arial,sans-serif" font-size="28" font-weight="700" fill="#18253f">科研项目管理系统 · E-R 模型</text>
-<text x="80" y="81" font-family="Arial,sans-serif" font-size="14" fill="#64738b">第 72 张表  |  3NF 业务关系  |  PostgreSQL 18</text>
+<text x="80" y="83" font-family="Arial,sans-serif" font-size="14" fill="#64738b">第 72 张表  |  3NF 业务关系  |  双角色账号与四态经费审计  |  PostgreSQL 18</text>
 <g fill="none" stroke="#6c7d9c" stroke-width="2">
-<path d="M720 205 C805 205 830 205 920 205"/>
-<path d="M385 395 C385 440 385 460 385 500"/>
-<path d="M920 460 C875 490 855 520 810 560"/>
-<path d="M810 735 C855 735 875 735 920 735"/>
-<path d="M810 1040 C875 1040 865 1140 920 1140"/>
+  <path d="M580 260 H660"/>
+  <path d="M1180 280 H1260"/>
+  <path d="M280 426 V500"/>
+  <path d="M580 390 C616 390 620 412 620 460 V750"/>
+  <path d="M760 519 V750"/>
+  <path d="M820 860 H940"/>
+  <path d="M820 1182 H940"/>
 </g>
 <g font-family="Arial,sans-serif" font-size="13" font-weight="600" fill="#52637f">
-<text x="785" y="190">1 : N</text><text x="395" y="456">1 : N</text>
-<text x="850" y="505">1 : N</text><text x="850" y="720">1 : 0..1</text>
-<text x="850" y="1070">1 : N</text>
-</g><g><rect x='80' y='115' width='640' height='306' rx='15' fill='#ffffff' stroke='#d8dfeb' stroke-width='2'/> <path d='M95 115 H705 Q720 115 720 130 V176 H80 V130 Q80 115 95 115 Z' fill='#18253f'/> <text x='100' y='143' fill='#ffffff' font-family='Arial, sans-serif' font-size='19' font-weight='700'>departments</text> <text x='100' y='164' fill='#bdc9df' font-family='Arial, sans-serif' font-size='12'>部门档案</text> <text x='100' y='203' fill='#293751' font-family='Arial, sans-serif' font-size='14'>PK  id  BIGINT</text> <text x='100' y='234' fill='#293751' font-family='Arial, sans-serif' font-size='14'>UK  code  VARCHAR(20)</text> <text x='100' y='265' fill='#293751' font-family='Arial, sans-serif' font-size='14'>UK  name  VARCHAR(60)</text> <text x='100' y='296' fill='#293751' font-family='Arial, sans-serif' font-size='14'>office  VARCHAR(100)</text> <text x='100' y='327' fill='#293751' font-family='Arial, sans-serif' font-size='14'>description  VARCHAR(300)</text> <text x='100' y='358' fill='#293751' font-family='Arial, sans-serif' font-size='14'>created_at  TIMESTAMPTZ</text> <text x='100' y='389' fill='#293751' font-family='Arial, sans-serif' font-size='14'>updated_at  TIMESTAMPTZ</text> </g><g><rect x='920' y='115' width='680' height='399' rx='15' fill='#ffffff' stroke='#d8dfeb' stroke-width='2'/> <path d='M935 115 H1585 Q1600 115 1600 130 V176 H920 V130 Q920 115 935 115 Z' fill='#18253f'/> <text x='940' y='143' fill='#ffffff' font-family='Arial, sans-serif' font-size='19' font-weight='700'>researchers</text> <text x='940' y='164' fill='#bdc9df' font-family='Arial, sans-serif' font-size='12'>科研人员档案</text> <text x='940' y='203' fill='#293751' font-family='Arial, sans-serif' font-size='14'>PK  id  BIGINT</text> <text x='940' y='234' fill='#293751' font-family='Arial, sans-serif' font-size='14'>UK  employee_no  VARCHAR(20)</text> <text x='940' y='265' fill='#293751' font-family='Arial, sans-serif' font-size='14'>name  VARCHAR(30)</text> <text x='940' y='296' fill='#293751' font-family='Arial, sans-serif' font-size='14'>FK  department_id  BIGINT</text> <text x='940' y='327' fill='#293751' font-family='Arial, sans-serif' font-size='14'>title  VARCHAR(40)</text> <text x='940' y='358' fill='#293751' font-family='Arial, sans-serif' font-size='14'>email  VARCHAR(254)</text> <text x='940' y='389' fill='#293751' font-family='Arial, sans-serif' font-size='14'>phone  VARCHAR(30)</text> <text x='940' y='420' fill='#293751' font-family='Arial, sans-serif' font-size='14'>joined_at  DATE</text> <text x='940' y='451' fill='#293751' font-family='Arial, sans-serif' font-size='14'>created_at  TIMESTAMPTZ</text> <text x='940' y='482' fill='#293751' font-family='Arial, sans-serif' font-size='14'>updated_at  TIMESTAMPTZ</text> </g><g><rect x='80' y='500' width='730' height='554' rx='15' fill='#ffffff' stroke='#d8dfeb' stroke-width='2'/> <path d='M95 500 H795 Q810 500 810 515 V561 H80 V515 Q80 500 95 500 Z' fill='#18253f'/> <text x='100' y='528' fill='#ffffff' font-family='Arial, sans-serif' font-size='19' font-weight='700'>projects</text> <text x='100' y='549' fill='#bdc9df' font-family='Arial, sans-serif' font-size='12'>科研项目基本信息</text> <text x='100' y='588' fill='#293751' font-family='Arial, sans-serif' font-size='14'>PK  project_no  CHAR(12)  generated YYYYMMDD + daily sequence</text> <text x='100' y='619' fill='#293751' font-family='Arial, sans-serif' font-size='14'>name  VARCHAR(60)</text> <text x='100' y='650' fill='#293751' font-family='Arial, sans-serif' font-size='14'>FK  department_id  BIGINT</text> <text x='100' y='681' fill='#293751' font-family='Arial, sans-serif' font-size='14'>FK  leader_id  BIGINT</text> <text x='100' y='712' fill='#293751' font-family='Arial, sans-serif' font-size='14'>start_date  DATE</text> <text x='100' y='743' fill='#293751' font-family='Arial, sans-serif' font-size='14'>end_date  DATE</text> <text x='100' y='774' fill='#293751' font-family='Arial, sans-serif' font-size='14'>main_member_count  SMALLINT</text> <text x='100' y='805' fill='#293751' font-family='Arial, sans-serif' font-size='14'>commissioning_org  VARCHAR(60)</text> <text x='100' y='836' fill='#293751' font-family='Arial, sans-serif' font-size='14'>project_type  横向 / 纵向</text> <text x='100' y='867' fill='#293751' font-family='Arial, sans-serif' font-size='14'>level  国家级 / 省部级 / 市级 / 校级</text> <text x='100' y='898' fill='#293751' font-family='Arial, sans-serif' font-size='14'>discipline  VARCHAR(20)</text> <text x='100' y='929' fill='#293751' font-family='Arial, sans-serif' font-size='14'>contract_url  VARCHAR(100)</text> <text x='100' y='960' fill='#293751' font-family='Arial, sans-serif' font-size='14'>budget  NUMERIC(8,2), unit: 万元</text> <text x='100' y='991' fill='#293751' font-family='Arial, sans-serif' font-size='14'>created_at  TIMESTAMPTZ</text> <text x='100' y='1022' fill='#293751' font-family='Arial, sans-serif' font-size='14'>updated_at  TIMESTAMPTZ</text> </g><g><rect x='920' y='550' width='680' height='368' rx='15' fill='#ffffff' stroke='#d8dfeb' stroke-width='2'/> <path d='M935 550 H1585 Q1600 550 1600 565 V611 H920 V565 Q920 550 935 550 Z' fill='#18253f'/> <text x='940' y='578' fill='#ffffff' font-family='Arial, sans-serif' font-size='19' font-weight='700'>closures</text> <text x='940' y='599' fill='#bdc9df' font-family='Arial, sans-serif' font-size='12'>结题与经费审计</text> <text x='940' y='638' fill='#293751' font-family='Arial, sans-serif' font-size='14'>PK, FK  project_no  CHAR(12)</text> <text x='940' y='669' fill='#293751' font-family='Arial, sans-serif' font-size='14'>actual_end_date  DATE</text> <text x='940' y='700' fill='#293751' font-family='Arial, sans-serif' font-size='14'>completion_summary  TEXT</text> <text x='940' y='731' fill='#293751' font-family='Arial, sans-serif' font-size='14'>audit_passed  BOOLEAN, nullable = 待审</text> <text x='940' y='762' fill='#293751' font-family='Arial, sans-serif' font-size='14'>report_url  VARCHAR(50)</text> <text x='940' y='793' fill='#293751' font-family='Arial, sans-serif' font-size='14'>grade  优 / 良 / 中 / 差</text> <text x='940' y='824' fill='#293751' font-family='Arial, sans-serif' font-size='14'>evaluation  TEXT</text> <text x='940' y='855' fill='#293751' font-family='Arial, sans-serif' font-size='14'>created_at  TIMESTAMPTZ</text> <text x='940' y='886' fill='#293751' font-family='Arial, sans-serif' font-size='14'>updated_at  TIMESTAMPTZ</text> </g><g><rect x='920' y='1015' width='680' height='244' rx='15' fill='#ffffff' stroke='#d8dfeb' stroke-width='2'/> <path d='M935 1015 H1585 Q1600 1015 1600 1030 V1076 H920 V1030 Q920 1015 935 1015 Z' fill='#18253f'/> <text x='940' y='1043' fill='#ffffff' font-family='Arial, sans-serif' font-size='19' font-weight='700'>audit_history</text> <text x='940' y='1064' fill='#bdc9df' font-family='Arial, sans-serif' font-size='12'>触发器生成的审计事件</text> <text x='940' y='1103' fill='#293751' font-family='Arial, sans-serif' font-size='14'>PK  id  BIGINT</text> <text x='940' y='1134' fill='#293751' font-family='Arial, sans-serif' font-size='14'>FK  project_no  CHAR(12)</text> <text x='940' y='1165' fill='#293751' font-family='Arial, sans-serif' font-size='14'>old_status  待审 / 通过 / 未通过</text> <text x='940' y='1196' fill='#293751' font-family='Arial, sans-serif' font-size='14'>new_status  待审 / 通过 / 未通过</text> <text x='940' y='1227' fill='#293751' font-family='Arial, sans-serif' font-size='14'>changed_at  TIMESTAMPTZ</text> </g><g><rect x='80' y='1200' width='730' height='306' rx='15' fill='#ffffff' stroke='#d8dfeb' stroke-width='2'/> <path d='M95 1200 H795 Q810 1200 810 1215 V1261 H80 V1215 Q80 1200 95 1200 Z' fill='#18253f'/> <text x='100' y='1228' fill='#ffffff' font-family='Arial, sans-serif' font-size='19' font-weight='700'>app_users</text> <text x='100' y='1249' fill='#bdc9df' font-family='Arial, sans-serif' font-size='12'>系统登录账号与角色</text> <text x='100' y='1288' fill='#293751' font-family='Arial, sans-serif' font-size='14'>PK  id  BIGINT</text> <text x='100' y='1319' fill='#293751' font-family='Arial, sans-serif' font-size='14'>UK  username  VARCHAR(50)</text> <text x='100' y='1350' fill='#293751' font-family='Arial, sans-serif' font-size='14'>password_hash  VARCHAR(255)</text> <text x='100' y='1381' fill='#293751' font-family='Arial, sans-serif' font-size='14'>role  admin / viewer</text> <text x='100' y='1412' fill='#293751' font-family='Arial, sans-serif' font-size='14'>is_active  BOOLEAN</text> <text x='100' y='1443' fill='#293751' font-family='Arial, sans-serif' font-size='14'>created_at  TIMESTAMPTZ</text> <text x='100' y='1474' fill='#293751' font-family='Arial, sans-serif' font-size='14'>updated_at  TIMESTAMPTZ</text> </g><text x="920" y="1400" font-family="Arial,sans-serif" font-size="13" fill="#64738b">部门归属和负责人所属部门分别建模。审计历史由数据库触发器写入。</text>
+  <text x="603" y="248">1 : N</text>
+  <text x="1194" y="268">1 : 0..1</text>
+  <text x="292" y="468">1 : N</text>
+  <text x="628" y="610">1 : N</text>
+  <text x="772" y="640">1 : N</text>
+  <text x="854" y="848">1 : 0..1</text>
+  <text x="862" y="1170">1 : N</text>
+</g>
+<g>
+  <rect x="80" y="120" width="500" height="306" rx="15" fill="#ffffff" stroke="#d8dfeb" stroke-width="2"/>
+  <path d="M95 120 H565 Q580 120 580 135 V181 H80 V135 Q80 120 95 120 Z" fill="#18253f"/>
+  <text x="100" y="148" fill="#ffffff" font-family="Arial,sans-serif" font-size="19" font-weight="700">departments</text>
+  <text x="100" y="169" fill="#bdc9df" font-family="Arial,sans-serif" font-size="12">部门档案</text>
+  <text x="100" y="208" fill="#293751" font-family="Arial,sans-serif" font-size="14">PK  id  BIGINT</text>
+  <text x="100" y="239" fill="#293751" font-family="Arial,sans-serif" font-size="14">UK  code  VARCHAR(20)</text>
+  <text x="100" y="270" fill="#293751" font-family="Arial,sans-serif" font-size="14">UK  name  VARCHAR(60)</text>
+  <text x="100" y="301" fill="#293751" font-family="Arial,sans-serif" font-size="14">office  VARCHAR(100)</text>
+  <text x="100" y="332" fill="#293751" font-family="Arial,sans-serif" font-size="14">description  VARCHAR(300)</text>
+  <text x="100" y="363" fill="#293751" font-family="Arial,sans-serif" font-size="14">created_at  TIMESTAMPTZ</text>
+  <text x="100" y="394" fill="#293751" font-family="Arial,sans-serif" font-size="14">updated_at  TIMESTAMPTZ</text>
+</g>
+<g>
+  <rect x="660" y="120" width="520" height="399" rx="15" fill="#ffffff" stroke="#d8dfeb" stroke-width="2"/>
+  <path d="M675 120 H1165 Q1180 120 1180 135 V181 H660 V135 Q660 120 675 120 Z" fill="#18253f"/>
+  <text x="680" y="148" fill="#ffffff" font-family="Arial,sans-serif" font-size="19" font-weight="700">researchers</text>
+  <text x="680" y="169" fill="#bdc9df" font-family="Arial,sans-serif" font-size="12">科研人员档案（注册按部门生成工号且终身不变）</text>
+  <text x="680" y="208" fill="#293751" font-family="Arial,sans-serif" font-size="14">PK  id  BIGINT</text>
+  <text x="680" y="239" fill="#293751" font-family="Arial,sans-serif" font-size="14">UK  employee_no  VARCHAR(20)  {code}{YYYY}{001}</text>
+  <text x="680" y="270" fill="#293751" font-family="Arial,sans-serif" font-size="14">name  VARCHAR(30)</text>
+  <text x="680" y="301" fill="#293751" font-family="Arial,sans-serif" font-size="14">FK  department_id  BIGINT</text>
+  <text x="680" y="332" fill="#293751" font-family="Arial,sans-serif" font-size="14">title  教授 / 副教授 / 讲师 / 助教 / 研究员 / 副研究员</text>
+  <text x="680" y="363" fill="#293751" font-family="Arial,sans-serif" font-size="14">email  VARCHAR(254)</text>
+  <text x="680" y="394" fill="#293751" font-family="Arial,sans-serif" font-size="14">phone  VARCHAR(30)</text>
+  <text x="680" y="425" fill="#293751" font-family="Arial,sans-serif" font-size="14">joined_at  DATE</text>
+  <text x="680" y="456" fill="#293751" font-family="Arial,sans-serif" font-size="14">created_at  TIMESTAMPTZ</text>
+  <text x="680" y="487" fill="#293751" font-family="Arial,sans-serif" font-size="14">updated_at  TIMESTAMPTZ</text>
+</g>
+<g>
+  <rect x="1260" y="120" width="460" height="337" rx="15" fill="#ffffff" stroke="#d8dfeb" stroke-width="2"/>
+  <path d="M1275 120 H1705 Q1720 120 1720 135 V181 H1260 V135 Q1260 120 1275 120 Z" fill="#18253f"/>
+  <text x="1280" y="148" fill="#ffffff" font-family="Arial,sans-serif" font-size="19" font-weight="700">app_users</text>
+  <text x="1280" y="169" fill="#bdc9df" font-family="Arial,sans-serif" font-size="12">系统登录账号与角色绑定</text>
+  <text x="1280" y="208" fill="#293751" font-family="Arial,sans-serif" font-size="14">PK  id  BIGINT</text>
+  <text x="1280" y="239" fill="#293751" font-family="Arial,sans-serif" font-size="14">UK  username  VARCHAR(50)</text>
+  <text x="1280" y="270" fill="#293751" font-family="Arial,sans-serif" font-size="14">password_hash  VARCHAR(255)</text>
+  <text x="1280" y="301" fill="#293751" font-family="Arial,sans-serif" font-size="14">role  admin / researcher</text>
+  <text x="1280" y="332" fill="#293751" font-family="Arial,sans-serif" font-size="14">FK, UK  researcher_id  BIGINT (admin=NULL)</text>
+  <text x="1280" y="363" fill="#293751" font-family="Arial,sans-serif" font-size="14">is_active  BOOLEAN</text>
+  <text x="1280" y="394" fill="#293751" font-family="Arial,sans-serif" font-size="14">created_at  TIMESTAMPTZ</text>
+  <text x="1280" y="425" fill="#293751" font-family="Arial,sans-serif" font-size="14">updated_at  TIMESTAMPTZ</text>
+</g>
+<g>
+  <rect x="80" y="500" width="500" height="182" rx="15" fill="#ffffff" stroke="#d8dfeb" stroke-width="2"/>
+  <path d="M95 500 H565 Q580 500 580 515 V561 H80 V515 Q80 500 95 500 Z" fill="#18253f"/>
+  <text x="100" y="528" fill="#ffffff" font-family="Arial,sans-serif" font-size="19" font-weight="700">researcher_no_counters</text>
+  <text x="100" y="549" fill="#bdc9df" font-family="Arial,sans-serif" font-size="12">按部门与年份并发生成工号流水</text>
+  <text x="100" y="588" fill="#293751" font-family="Arial,sans-serif" font-size="14">PK, FK  department_id  BIGINT</text>
+  <text x="100" y="619" fill="#293751" font-family="Arial,sans-serif" font-size="14">PK  reg_year  INTEGER (2000..9999)</text>
+  <text x="100" y="650" fill="#293751" font-family="Arial,sans-serif" font-size="14">last_value  INTEGER (0..9999)</text>
+</g>
+<g>
+  <rect x="80" y="750" width="740" height="554" rx="15" fill="#ffffff" stroke="#d8dfeb" stroke-width="2"/>
+  <path d="M95 750 H805 Q820 750 820 765 V811 H80 V765 Q80 750 95 750 Z" fill="#18253f"/>
+  <text x="100" y="778" fill="#ffffff" font-family="Arial,sans-serif" font-size="19" font-weight="700">projects</text>
+  <text x="100" y="799" fill="#bdc9df" font-family="Arial,sans-serif" font-size="12">科研项目基本信息</text>
+  <text x="100" y="838" fill="#293751" font-family="Arial,sans-serif" font-size="14">PK  project_no  CHAR(12)  generated YYYYMMDD + daily sequence</text>
+  <text x="100" y="869" fill="#293751" font-family="Arial,sans-serif" font-size="14">name  VARCHAR(60)</text>
+  <text x="100" y="900" fill="#293751" font-family="Arial,sans-serif" font-size="14">FK  department_id  BIGINT</text>
+  <text x="100" y="931" fill="#293751" font-family="Arial,sans-serif" font-size="14">FK  leader_id  BIGINT</text>
+  <text x="100" y="962" fill="#293751" font-family="Arial,sans-serif" font-size="14">start_date  DATE</text>
+  <text x="100" y="993" fill="#293751" font-family="Arial,sans-serif" font-size="14">end_date  DATE</text>
+  <text x="100" y="1024" fill="#293751" font-family="Arial,sans-serif" font-size="14">main_member_count  SMALLINT</text>
+  <text x="100" y="1055" fill="#293751" font-family="Arial,sans-serif" font-size="14">commissioning_org  VARCHAR(60)</text>
+  <text x="100" y="1086" fill="#293751" font-family="Arial,sans-serif" font-size="14">project_type  横向 / 纵向</text>
+  <text x="100" y="1117" fill="#293751" font-family="Arial,sans-serif" font-size="14">level  国家级 / 省部级 / 市级 / 校级</text>
+  <text x="100" y="1148" fill="#293751" font-family="Arial,sans-serif" font-size="14">discipline  VARCHAR(20)</text>
+  <text x="100" y="1179" fill="#293751" font-family="Arial,sans-serif" font-size="14">contract_url  VARCHAR(100)</text>
+  <text x="100" y="1210" fill="#293751" font-family="Arial,sans-serif" font-size="14">budget  NUMERIC(8,2), unit: 万元</text>
+  <text x="100" y="1241" fill="#293751" font-family="Arial,sans-serif" font-size="14">created_at  TIMESTAMPTZ</text>
+  <text x="100" y="1272" fill="#293751" font-family="Arial,sans-serif" font-size="14">updated_at  TIMESTAMPTZ</text>
+</g>
+<g>
+  <rect x="940" y="620" width="780" height="368" rx="15" fill="#ffffff" stroke="#d8dfeb" stroke-width="2"/>
+  <path d="M955 620 H1705 Q1720 620 1720 635 V681 H940 V635 Q940 620 955 620 Z" fill="#18253f"/>
+  <text x="960" y="648" fill="#ffffff" font-family="Arial,sans-serif" font-size="19" font-weight="700">closures</text>
+  <text x="960" y="669" fill="#bdc9df" font-family="Arial,sans-serif" font-size="12">结题与四态经费审计（通过且有实际结束日期计为已结题）</text>
+  <text x="960" y="708" fill="#293751" font-family="Arial,sans-serif" font-size="14">PK, FK  project_no  CHAR(12)</text>
+  <text x="960" y="739" fill="#293751" font-family="Arial,sans-serif" font-size="14">actual_end_date  DATE</text>
+  <text x="960" y="770" fill="#293751" font-family="Arial,sans-serif" font-size="14">completion_summary  TEXT</text>
+  <text x="960" y="801" fill="#293751" font-family="Arial,sans-serif" font-size="14">audit_status  VARCHAR(10)  NULL=未申请 / pending / pass / fail</text>
+  <text x="960" y="832" fill="#293751" font-family="Arial,sans-serif" font-size="14">report_url  VARCHAR(50)</text>
+  <text x="960" y="863" fill="#293751" font-family="Arial,sans-serif" font-size="14">grade  优 / 良 / 中 / 差</text>
+  <text x="960" y="894" fill="#293751" font-family="Arial,sans-serif" font-size="14">evaluation  TEXT</text>
+  <text x="960" y="925" fill="#293751" font-family="Arial,sans-serif" font-size="14">created_at  TIMESTAMPTZ</text>
+  <text x="960" y="956" fill="#293751" font-family="Arial,sans-serif" font-size="14">updated_at  TIMESTAMPTZ</text>
+</g>
+<g>
+  <rect x="940" y="1060" width="780" height="244" rx="15" fill="#ffffff" stroke="#d8dfeb" stroke-width="2"/>
+  <path d="M955 1060 H1705 Q1720 1060 1720 1075 V1121 H940 V1075 Q940 1060 955 1060 Z" fill="#18253f"/>
+  <text x="960" y="1088" fill="#ffffff" font-family="Arial,sans-serif" font-size="19" font-weight="700">audit_history</text>
+  <text x="960" y="1109" fill="#bdc9df" font-family="Arial,sans-serif" font-size="12">触发器生成的四态审计变更事件（满足 3NF / BCNF）</text>
+  <text x="960" y="1148" fill="#293751" font-family="Arial,sans-serif" font-size="14">PK  id  BIGINT</text>
+  <text x="960" y="1179" fill="#293751" font-family="Arial,sans-serif" font-size="14">FK  project_no  CHAR(12)</text>
+  <text x="960" y="1210" fill="#293751" font-family="Arial,sans-serif" font-size="14">old_status  未申请 / 待审 / 通过 / 未通过</text>
+  <text x="960" y="1241" fill="#293751" font-family="Arial,sans-serif" font-size="14">new_status  未申请 / 待审 / 通过 / 未通过</text>
+  <text x="960" y="1272" fill="#293751" font-family="Arial,sans-serif" font-size="14">changed_at  TIMESTAMPTZ</text>
+</g>
+<text x="80" y="1364" font-family="Arial,sans-serif" font-size="13" fill="#64738b">说明：项目归属部门与负责人所属部门分别建模；科研人员自助注册经 SECURITY DEFINER 函数原子发号建档；审计状态变动由触发器同事务写入 audit_history。</text>
 </svg>

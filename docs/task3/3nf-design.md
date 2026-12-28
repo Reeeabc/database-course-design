@@ -4,7 +4,7 @@
 
 指导书第 72 张表为“科研项目基本情况表”（ResearchProjects_Info）。原表同时保存部门名称、负责人信息、项目基本信息和结题评价。本设计将部门与人员档案独立维护，将项目基本信息和结题记录分开存储，并以主键、外键保持关联。
 
-本说明按最终实现中的 departments、researchers、projects、closures 及 audit_history 关系撰写。实现 DDL 是字段名和约束的最终依据。可用的报告截图请另存到 evidence/，不要用示意图冒充实际运行证据。
+本说明按最终实现中的 `departments`、`researchers`、`researcher_no_counters`、`projects`、`closures`、`audit_history` 及 `app_users` 关系撰写。实现 DDL（[001_schema.sql](../../backend/sql/001_schema.sql)）是字段名和约束的最终依据。可用的报告截图请另存到 evidence/，不要用示意图冒充实际运行证据。
 
 ## 函数依赖与 3NF 推导
 
@@ -29,7 +29,12 @@
 | audit_history | id | project_no 引用 projects.project_no；保存审计状态变更记录 |
 | app_users | id | researcher_id 唯一引用 researchers.id；保存登录名、密码摘要、角色（admin/researcher）和启用状态 |
 
-各关系的主键决定该行的非键属性。部门、人员、项目和结题描述了不同业务实体，避免以非键属性决定同一关系中的其他非键属性，因此这些关系满足 3NF。项目归属部门与负责人所属部门是两个独立事实，由各自外键表达，不限制负责人必须来自项目归属部门。审计历史是独立事件记录，不参与项目的当前状态字段推导。
+各关系的主键决定该行的非键属性，避免以非键属性决定同一关系中的其他非键属性，因此全部关系均满足 3NF（且均满足 BCNF）：
+
+- 项目归属部门与负责人所属部门是两个独立事实，由各自外键表达，不限制负责人必须来自项目归属部门；科研人员调换部门时仅更新 `researchers.department_id`，注册时按部门生成的 `employee_no` 保持不变，避免级联更新异常。
+- `researcher_no_counters` 以 `(department_id, reg_year)` 为复合主键，非主属性 `last_value` 完全函数依赖于整个复合主键，满足 2NF/3NF。
+- `app_users` 通过唯一外键 `researcher_id` 与 `researchers` 建立 `0..1 : 1` 绑定，并通过检查约束保证管理员无绑定、科研人员必绑定。
+- `audit_history` 为独立事件日志表，唯一非平凡函数依赖为 `id -> (project_no, old_status, new_status, changed_at)`；将状态域扩展为四态（增加 `'未申请'`）仅改变属性取值域，不产生任何传递函数依赖，仍严格满足 3NF / BCNF。
 
 ## 原表字段映射
 
@@ -64,6 +69,12 @@ closures 保存当前经费审计状态（`audit_status`：`NULL` 表示未申�
 历史写入和结题状态更新处于同一数据库事务中。若历史记录写入失败，原状态更新应一并回滚。报告验收应分别用应用页面和 SQL 客户端修改状态，再查询 audit_history 核对结果。
 
 除审计历史触发器外，数据库还通过 `closures_actual_end_date_check` 和 `projects_start_date_closure_check` 两个前置触发器维护跨表日期约束，确保项目的实际结束日期（`closures.actual_end_date`）不早于项目开始日期（`projects.start_date`）；同时在 `closures` 上通过 `CHECK` 约束保证审计通过时已填实际结束日期、审计未通过时清空实际结束日期与结题评价、未填实际结束日期时不评定结题等级，以及不写入全空结题记录。
+
+在权限与结题状态流转上，系统采用「科研人员（`researcher`） + 系统管理员（`admin`）」双角色模型：
+
+- 项目新建后默认处于未申请审计（`audit_status IS NULL`，界面展示为 `—`）；仅当 `audit_status = 'pass'` 且 `actual_end_date IS NOT NULL` 时计为“已结题”。
+- 科研人员可浏览全站信息、新建本人负责的项目、在未提交待审（`NULL`）或被驳回（`fail`）状态下编辑本人项目基本信息，并提交或重提结题申请（仅允许 `未申请 / 待审计`，`grade` 与 `evaluation` 对科研人员只读）。系统内不提供直接新增人员入口，统一通过未登录页面注册。
+- 管理员不可注册，由数据库所有者通过 `app.accounts` 命令行发放；可编辑部门、已有科研人员及全部项目信息，并对已提交为 `待审计` 的项目审核为 `已通过` 或 `未通过`，亦可将 `已通过` 项目复核更新为 `未通过`（不可跳过待审计直接判通过）。
 
 在账号与最小权限边界上，`research_app` 不具备 `app_users` 写权限和 `researchers` 直接插入权限；未登录页面的科研人员自助注册通过 `SECURITY DEFINER` 函数 `register_researcher_account(...)` 原子调用 `next_employee_no(department_id)` 生成 `{部门代码}{YYYY}{001}` 工号，并强制以 `role = 'researcher'` 写入关联账号，杜绝越权注册管理员。系统管理员仍仅由数据库所有者运行 `app.accounts` CLI 创建。
 

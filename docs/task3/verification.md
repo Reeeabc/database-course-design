@@ -86,3 +86,41 @@ ROLLBACK;
 | 事务回滚 | SQL 事务内更新审计状态，历史由 3 条增到 4 条。回滚后状态恢复为待审，历史恢复为 3 条。 |
 | 权限 | 未登录读取返回 `401`。只读用户可以查询，新增项目及保存结题均返回 `403`。应用数据库角色可读审计历史，且无直接插入历史或删除项目的权限。 |
 | 浏览器联调 | 管理员登录后按项目编号筛选台账，打开项目详情，确认经费 9.25 万元并核对全部 3 条审计历史。 |
+
+## 2026 年 12 月 28 日用户系统与四态经费审计复验
+
+源码基线为 `ebc9741`（用户系统与四态经费审计改造）及 `42fa305`（日历组件 UTC/纯整数切月修复）。先在完全隔离的临时 PostgreSQL 18 容器上完成全量初始化、旧库增量迁移和全流程 HTTP 集成验证，再对本机 `research_projects` 库执行 `pg_dump` 备份与无损迁移。
+
+| 场景 | 实测结果 |
+| --- | --- |
+| 自动化回归与构建 | 后端 `unittest` 15/15 全部通过、`compileall` 通过；前端 `tsc --noEmit` 与 `vite build` 0 错误通过；`compose.yaml` 配置校验通过。 |
+| 全新初始化与最小权限 | 在临时 PostgreSQL 18 依次执行 `001_schema.sql`、`002_seed.sql`、`003_app_grants.sql`。验证 `research_app` 直插 `app_users` 与 `researchers` 均被 PostgreSQL 拒绝，经 `register_researcher_account(...)` 并发安全生成工号 `XXGL2026001`、`XXGL2026002`、`GSGC2026001`。 |
+| 增量迁移与幂等性 | 基于改造前脚本构造旧库并写入 `admin`/`viewer` 账号与结题记录，连续执行两次 `004_user_system_and_audit_status.sql` 均成功：自动清理旧 `viewer` 账号，回填 `audit_status`，原有项目与 `audit_history` 无损保留。 |
+| 四态触发器与回滚 | 草稿（`audit_status IS NULL`）不写历史；依次流转 `NULL -> pending -> pass -> fail -> pending`（含重复保存 `pending`），历史精确记录 4 条：`未申请 -> 待审 -> 通过 -> 未通过 -> 待审`；事务回滚后状态与历史同步撤销。 |
+| 双角色全流程 HTTP 集成 | 验证科研人员自助注册与自动分配工号、部门与人员写接口 `403`、新建项目强制本人负责且默认审计状态为空、提交待审计后锁定基本信息、管理员换部门保持工号不变、管理员禁止跳过待审计直接判通过（`422`）、`pending -> pass -> fail` 审核以及科研人员打回重提全链路。 |
+| 本机库无损升级 | 对本机 `research_projects` 完成 `pg_dump -F c` 备份并通过 `pg_restore --list` 校验，随后执行 `004_user_system_and_audit_status.sql`：10 个项目、6 名科研人员、5 条结题与 9 条审计历史全部保留；为 6 名既有科研人员绑定 `r2020003`～`r2023006` 登录账号并验证本机 `/api/auth/login` 与 Vite `/api` 代理正常。 |
+
+更新后的四态审计关联查询与触发器验收 SQL 如下：
+
+```sql
+SELECT p.project_no, p.name, d.name AS project_department,
+       r.employee_no, r.name AS leader, p.budget,
+       COALESCE(c.audit_status, 'none') AS audit_status
+FROM projects AS p
+JOIN departments AS d ON d.id = p.department_id
+JOIN researchers AS r ON r.id = p.leader_id
+LEFT JOIN closures AS c ON c.project_no = p.project_no
+ORDER BY p.project_no DESC;
+```
+
+```sql
+BEGIN;
+UPDATE closures SET audit_status = 'pass', actual_end_date = DATE '2026-10-20'
+WHERE project_no = '202510100001';
+SELECT project_no, old_status, new_status, changed_at
+FROM audit_history WHERE project_no = '202510100001'
+ORDER BY id DESC;
+ROLLBACK;
+```
+
+> 说明：上方 2026 年 11 月的 `evidence/*.png` 为初始版本截图；如需在最终报告中展示新版注册页、双角色权限和四态分布，请在本机浏览器实际运行页面重新截取并替换。

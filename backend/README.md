@@ -6,9 +6,11 @@ FastAPI 服务使用 SQLAlchemy Core 和 Psycopg 3 连接 PostgreSQL。当前开
 
 由数据库管理员创建 `research_projects` 数据库和 `research_app` 登录角色，然后在数据库管理员账号下执行：
 
-1. `backend/sql/001_schema.sql` 建表、约束和函数。
+1. `backend/sql/001_schema.sql` 建表、约束、触发器与安全函数。
 2. `backend/sql/002_seed.sql` 添加虚构的演示部门、人员和项目。
-3. `backend/sql/003_app_grants.sql` 为 `research_app` 授予应用所需权限。
+3. `backend/sql/003_app_grants.sql` 为 `research_app` 授予应用所需最小权限。
+
+若需在**已有旧版数据库**上无损升级到“科研人员 / 管理员”双角色及四态经费审计状态，先执行 `pg_dump` 备份，再运行幂等增量迁移脚本 `backend/sql/004_user_system_and_audit_status.sql`。
 
 例如，在 PostgreSQL 容器主机可达的 shell 中执行：
 
@@ -18,7 +20,7 @@ psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f
 psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f backend/sql/003_app_grants.sql
 ```
 
-`003_app_grants.sql` 假定登录角色 `research_app` 已经创建。该角色可读写部门、人员、项目和结题业务表，可读取审计历史，可查询账号和调用编号生成函数。账号维护使用数据库所有者连接，不向应用开放账号表写权限。项目编号由数据库函数按上海日期加四位日流水原子生成。
+`003_app_grants.sql` 假定登录角色 `research_app` 已经创建。该角色可读写部门、项目和结题表，对科研人员表仅保留查询与更新权限（不允许直接插入），可读取审计历史和账号表，并可调用 `next_project_no()` 与 `register_researcher_account(...)` 安全函数。科研人员自助注册经 `SECURITY DEFINER` 函数原子按部门生成 `{部门代码}{YYYY}{001}` 工号并固定写入 `role = 'researcher'`；管理员账号仅通过数据库所有者连接维护，不向应用开放 `app_users` 写权限。项目编号由数据库函数按上海日期加四位日流水原子生成。
 
 ## 配置与启动
 
@@ -38,33 +40,37 @@ uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
 
 前端开发服务器应把 `/api` 代理到 `http://127.0.0.1:8000`。生产环境由同源反向代理将 `/api` 转发给 FastAPI。
 
-## 管理员和只读账号
+## 管理员和科研人员账号
 
-账号命令通过 `ACCOUNT_DATABASE_URL` 使用数据库所有者连接。密码从标准输入读取，不写入命令参数：
+系统管理员账号不可通过页面注册，仅由数据库所有者通过 `app.accounts` 命令行发放；科研人员统一通过未登录页面调用 `POST /api/auth/register` 自助注册（密码长度 8 至 512 位），也可在需要为既有工号补建或重置账号时使用命令行绑定 `--employee-no`。
 
-从 `backend/` 目录运行下列命令。未启用 `--password-stdin` 时，程序会隐藏密码输入。自动化环境可以从安全输入管道提供密码，避免把密码放进命令参数。通过进程环境变量提供 `ACCOUNT_DATABASE_URL`，该连接应使用数据库所有者账号。
+从 `backend/` 目录运行下列命令（`ACCOUNT_DATABASE_URL` 需为数据库所有者连接；未启用 `--password-stdin` 时隐藏输入密码，不写入命令参数）：
 
 ```sh
 python -m app.accounts upsert admin --role admin
-python -m app.accounts upsert reader --role viewer
+python -m app.accounts upsert r2021001 --role researcher --employee-no R2021001
 ```
 
-密码长度为 12 至 512 个字符，首尾空白也是密码的一部分。密码以带随机盐的 scrypt 哈希存储。
+命令行设置的密码长度为 12 至 512 个字符，首尾空白也是密码的一部分。所有密码均以带随机盐的 `scrypt` 哈希存储。
 
 ## API
 
-- 登录会话：`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout`。
+- 登录与自助注册：`GET /api/auth/departments`（公开最小部门列表）、`POST /api/auth/register`、`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout`。
 - 项目：`GET /api/projects`、`GET /api/projects/{project_no}`、`POST /api/projects`、`PATCH /api/projects/{project_no}`。
-- 结题：`PUT /api/projects/{project_no}/closure`。
+- 结题与审计：`PUT /api/projects/{project_no}/closure`。
 - 审计历史：`GET /api/projects/{project_no}/audit-history`。
-- 总览：`GET /api/dashboard`。
-- 部门和科研人员：`GET/POST/PATCH /api/departments`、`GET/POST/PATCH /api/researchers`。
+- 总览：`GET /api/dashboard`（返回四态 `audit_counts` 及严格按审计通过统计的 `closed_count`）。
+- 部门与科研人员：`GET/POST/PATCH /api/departments`、`GET/PATCH /api/researchers`（`POST /api/researchers` 统一禁用并返回 `403`，编辑人员时工号保持不变）。
 
-除健康检查外，业务读取需要登录。写操作只允许管理员。浏览器写入请求需要匹配 `APP_ORIGIN`，会话 Cookie 使用 HttpOnly 和 SameSite=Lax。
+权限与安全边界：
+- 除健康检查、公开部门列表与注册/登录接口外，所有业务读取要求登录。
+- `researcher`（科研人员）可新建本人负责的项目、在未申请或未通过状态编辑本人项目基本信息，并提交/重提结题申请（仅可选 `none / pending`，不可修改 `grade / evaluation`）；不能编辑部门或科研人员。
+- `admin`（系统管理员）可维护部门、既有科研人员与全部项目，并按“必须先经待审计”规则执行 `pending -> pass / fail` 与 `pass -> fail` 审核。
+- 浏览器写入请求均受 `APP_ORIGIN` 同源校验保护，会话 Cookie 使用 `HttpOnly` 和 `SameSite=Lax`。
 
 ## 后端验证
 
-安装后端依赖后，从仓库根目录运行回归测试。测试覆盖登录密码空白和项目编辑的日期错误响应，无需连接数据库。
+安装后端依赖后，从仓库根目录运行回归测试（15 项单元测试，覆盖注册校验、系统内禁建人员、双角色项目与结题权限隔离、管理员严格审计流转及数据库约束映射，无需连接数据库）：
 
 ```sh
 PYTHONPATH=backend python -m unittest discover -s backend/tests -v
