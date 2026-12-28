@@ -392,4 +392,38 @@ $$;
 
 REVOKE ALL ON FUNCTION change_own_password(BIGINT, VARCHAR) FROM PUBLIC;
 
+CREATE OR REPLACE FUNCTION notify_research_change()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    PERFORM pg_catalog.pg_notify(
+        'research_changes',
+        pg_catalog.json_build_object('topic', TG_TABLE_NAME)::text
+    );
+    RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS departments_notify_change ON departments;
+CREATE TRIGGER departments_notify_change
+AFTER INSERT OR UPDATE OR DELETE ON departments
+FOR EACH STATEMENT EXECUTE FUNCTION notify_research_change();
+
+DROP TRIGGER IF EXISTS researchers_notify_change ON researchers;
+CREATE TRIGGER researchers_notify_change
+AFTER INSERT OR UPDATE OR DELETE ON researchers
+FOR EACH STATEMENT EXECUTE FUNCTION notify_research_change();
+
+DROP TRIGGER IF EXISTS projects_notify_change ON projects;
+CREATE TRIGGER projects_notify_change
+AFTER INSERT OR UPDATE OR DELETE ON projects
+FOR EACH STATEMENT EXECUTE FUNCTION notify_research_change();
+
+DROP TRIGGER IF EXISTS closures_notify_change ON closures;
+CREATE TRIGGER closures_notify_change
+AFTER INSERT OR UPDATE OR DELETE ON closures
+FOR EACH STATEMENT EXECUTE FUNCTION notify_research_change();
+
 COMMIT;

@@ -153,3 +153,14 @@ ROLLBACK;
 | 科研人员个人中心（Chrome 桌面与手机） | 点击顶栏用户信息按钮（无工号截断）打开「个人中心」弹窗；只读展示姓名、工号、所属部门、职称；非法邮箱与尝试修改姓名等额外字段均返回 `422`；保存新手机号与邮箱后「科研人员」列表立即同步展示。切至「修改密码」页签，错误当前密码提示「当前密码不正确」（`400`）；含首尾空格新密码更新成功后，旧密码与去空格新密码登录均返回 `401`，精确含空格新密码登录返回 `200`。`390×844` 窄屏无整页横向溢出，`Esc` 关闭正常。 |
 | 管理员账号设置与统一邮箱校验 | 管理员点击顶栏打开「账号设置」弹窗（无科研人员资料页签），直调 `PATCH /api/auth/profile` 返回 `403`；11 位短密码返回 `422`，12 位以上新密码更新成功并重新登录通过；`PATCH /api/researchers/{id}` 提交非法邮箱返回 `422`，合法邮箱返回 `200`。 |
 | 本机库备份与无损升级 | 对本机 `research_projects` 执行 `pg_dump -F c` 并通过 `pg_restore --list`（76 项 TOC）校验，应用 `005_account_self_service_and_leader_idx.sql` 后核对 `projects_leader_idx` 已存在、`research_app` 仅具 `change_own_password` 执行权而无 `app_users` 写权限，原有 4 个部门、6 名科研人员、10 个项目、5 条结题、9 条审计历史与 7 个账号完整保留。 |
+
+## 2026 年 12 月 28 日 PostgreSQL `LISTEN/NOTIFY` + SSE 多终端实时同步复验
+
+在隔离临时 PostgreSQL 18 容器（`127.0.0.1:15433`）、独立 FastAPI（`research_app` 最小权限角色）与生产构建流式代理（`127.0.0.1:15174`）上完成事务语义、鉴权与双账号真实 Chrome 实时同步验收，随后备份并无损升级本机 `research_projects` 库。
+
+| 场景 | 实测结果 |
+| --- | --- |
+| 自动化测试与构建 | 后端 `unittest` 21/21 全部通过（含 `RealtimeBroker` 载荷解析、扇出、慢消费者队列合并与连接上限保护）、`compileall` 通过；前端 `tsc --noEmit` 与 `npm run build` 0 错误通过。 |
+| 事务提交 / 回滚通知语义与幂等迁移 | `006_realtime_notify_triggers.sql` 连续执行两次无报错；`research_app` 更新部门后执行 `ROLLBACK` 未产生任何通知，执行 `COMMIT` 精确收到 `{"topic":"departments"}`。 |
+| SSE 鉴权与双账号无刷新实时同步 | 未登录访问 `GET /api/events` 返回 `401`。Chrome 以管理员停留于「项目台账」且不刷新页面，另一独立会话模拟手机端注册科研人员并新建项目后，电脑端台账自动出现新项目；打开该项目详情抽屉后，手机端提交结题申请，电脑端抽屉内容与审计状态无需刷新自动更新。 |
+| 本机库备份与无损升级 | 对本机 `research_projects` 执行 `pg_dump -F c` 并经 `pg_restore --list`（79 项 TOC）校验后应用 `006_realtime_notify_triggers.sql`，核对 4 张核心表语句级触发器均已生效，原有全部业务数据无损保留。 |

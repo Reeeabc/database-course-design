@@ -25,6 +25,7 @@ with patch.dict(
         ResearcherUpdateInput,
     )
     from app.projects import ClosureInput, ProjectInput, ProjectPatch
+    from app.realtime import RealtimeBroker, parse_notify_payload, psycopg_dsn
     from app.security import hash_password, verify_password
 
 
@@ -583,3 +584,37 @@ class ValidationTests(TestCase):
         update_sql, update_params = conn.execute.call_args_list[1].args
         self.assertIn("UPDATE researchers SET email = :email, phone = :phone", str(update_sql))
         self.assertEqual(update_params["id"], RESEARCHER_USER["researcher_id"])
+
+    def test_realtime_broker_payload_parsing_fanout_and_limits(self):
+        self.assertEqual(
+            psycopg_dsn("postgresql+psycopg://app:secret@127.0.0.1:5432/research_projects"),
+            "postgresql://app:secret@127.0.0.1:5432/research_projects",
+        )
+        self.assertEqual(parse_notify_payload('{"topic":"projects"}'), {"topic": "projects"})
+        self.assertEqual(parse_notify_payload('{"topic":"closures"}'), {"topic": "closures"})
+        self.assertEqual(parse_notify_payload('{"topic":"unknown_table"}'), {"topic": "all"})
+        self.assertEqual(parse_notify_payload("not-json"), {"topic": "all"})
+
+        broker = RealtimeBroker("postgresql+psycopg://localhost/test_unused", max_subscribers=2)
+        q1 = broker.subscribe()
+        q2 = broker.subscribe()
+        with self.assertRaises(HTTPException) as limit_err:
+            broker.subscribe()
+        self.assertEqual(limit_err.exception.status_code, 503)
+
+        broker.publish({"topic": "projects"})
+        self.assertEqual(q1.get_nowait(), {"topic": "projects"})
+        self.assertEqual(q2.get_nowait(), {"topic": "projects"})
+
+        # Overflowing a slow subscriber coalesces to {"topic": "all"} instead of raising
+        for _ in range(40):
+            broker.publish({"topic": "departments"})
+        drained = []
+        while not q1.empty():
+            drained.append(q1.get_nowait())
+        self.assertEqual(drained[-1], {"topic": "all"})
+
+        broker.unsubscribe(q1)
+        broker.unsubscribe(q2)
+        q3 = broker.subscribe()
+        broker.unsubscribe(q3)

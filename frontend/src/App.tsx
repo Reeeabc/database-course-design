@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from "react";
 import { matchRoutes, Navigate, useLocation } from "react-router";
 import { Check, CheckCircle2, CircleHelp, Copy, FlaskConical, UserPlus, LogIn } from "lucide-react";
 import {
@@ -17,6 +17,7 @@ import { Button, ErrorNotice, Field, Input, Select } from "./components/ui/primi
 import { SegmentedControl, type SegmentedOption } from "./components/ui/SegmentedControl";
 import { ToastViewport, useToasts, type ToastTone } from "./components/ui/Toast";
 import { useApiResource } from "./useApiResource";
+import { useRealtimeSync } from "./useRealtimeSync";
 import { screenPaths, screenRoutes, type Screen } from "./workspaceRoutes";
 
 const Workspace = lazy(() => import("./Workspace"));
@@ -43,6 +44,10 @@ function SignedInWorkspace({ screen, user, onUserUpdate, logout, notify }: {
   notify: (message: string, tone?: ToastTone) => void;
 }) {
   const [version, setVersion] = useState(0);
+  const refresh = useCallback(() => {
+    setVersion((previous) => previous + 1);
+  }, []);
+  useRealtimeSync(refresh);
   const statistics = useApiResource<Dashboard>(
     screen === "overview" || screen === "departments" ? "/dashboard" : null,
     version,
@@ -69,7 +74,7 @@ function SignedInWorkspace({ screen, user, onUserUpdate, logout, notify }: {
         statistics={statistics}
         recentProjects={recentProjects}
         version={version}
-        refresh={() => setVersion((previous) => previous + 1)}
+        refresh={refresh}
       />
     </Suspense>
   );

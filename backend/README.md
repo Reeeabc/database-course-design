@@ -14,6 +14,7 @@ FastAPI 服务使用 SQLAlchemy Core 和 Psycopg 3 连接 PostgreSQL。当前开
 
 - `backend/sql/004_user_system_and_audit_status.sql`：升级为“科研人员 / 管理员”双角色及四态经费审计状态。
 - `backend/sql/005_account_self_service_and_leader_idx.sql`：补充 `projects(leader_id)` 索引、新增 `change_own_password(BIGINT, VARCHAR)` 安全函数并授予 `research_app` 执行权。
+- `backend/sql/006_realtime_notify_triggers.sql`：在 `departments / researchers / projects / closures` 补齐语句级 `AFTER INSERT/UPDATE/DELETE` 触发器，于事务提交时通过 `pg_notify('research_changes', ...)` 广播变更事件。
 
 例如，在 PostgreSQL 容器主机可达的 shell 中执行：
 
@@ -64,6 +65,7 @@ python -m app.accounts upsert r2021001 --role researcher --employee-no R2021001
 - 审计历史：`GET /api/projects/{project_no}/audit-history`。
 - 总览：`GET /api/dashboard`（返回四态 `audit_counts` 及严格按审计通过统计的 `closed_count`）。
 - 部门与科研人员：`GET/POST/PATCH /api/departments`、`GET/PATCH /api/researchers`（`POST /api/researchers` 统一禁用并返回 `403`，编辑人员时工号保持不变）。
+- 实时变更推送：`GET /api/events`（需登录，基于 PostgreSQL `LISTEN/NOTIFY` 的 SSE `text/event-stream`，进程内复用单条数据库监听连接并自动重连、发送心跳与限制最大订阅数）。
 
 权限与安全边界：
 - 除健康检查、公开部门列表与注册/登录接口外，所有业务读取要求登录。
@@ -73,7 +75,7 @@ python -m app.accounts upsert r2021001 --role researcher --employee-no R2021001
 
 ## 后端验证
 
-安装后端依赖后，从仓库根目录运行回归测试（20 项单元测试，覆盖注册校验、共享邮箱校验、修改密码角色长度与首尾空格保留、个人档案更新权限边界、系统内禁建人员、双角色项目与结题权限隔离、管理员严格审计流转及数据库约束映射，无需连接数据库）：
+安装后端依赖后，从仓库根目录运行回归测试（21 项单元测试，覆盖注册校验、共享邮箱校验、修改密码角色长度与首尾空格保留、个人档案更新权限边界、实时推送解析/扇出与连接上限、系统内禁建人员、双角色项目与结题权限隔离、管理员严格审计流转及数据库约束映射，无需连接数据库）：
 
 ```sh
 PYTHONPATH=backend python -m unittest discover -s backend/tests -v

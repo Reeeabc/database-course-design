@@ -11,8 +11,8 @@ export type ApiResource<T> = {
 
 export function useApiResource<T>(path: string | null, revision: number): ApiResource<T> {
   const [response, setResponse] = useState<Response<T> | null>(null);
-  const current = response?.path === path && response.revision === revision ? response : null;
-  const settled = current !== null;
+  const samePath = response?.path === path ? response : null;
+  const settled = samePath !== null && samePath.revision === revision;
 
   useEffect(() => {
     if (!path || settled) return;
@@ -23,16 +23,21 @@ export function useApiResource<T>(path: string | null, revision: number): ApiRes
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
-          setResponse({ path, revision, data: null, error: messageOf(error) });
+          setResponse((previous) => ({
+            path,
+            revision,
+            data: previous?.path === path ? previous.data : null,
+            error: messageOf(error),
+          }));
         }
       });
     return () => controller.abort();
   }, [path, revision, settled]);
 
   return {
-    data: current?.data ?? null,
-    error: current?.error ?? "",
-    loading: path !== null && !settled,
+    data: samePath?.data ?? null,
+    error: samePath?.error ?? "",
+    loading: path !== null && samePath === null,
     retry: () => setResponse(null),
   };
 }

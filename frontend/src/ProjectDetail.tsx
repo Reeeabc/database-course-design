@@ -30,12 +30,14 @@ const auditTime = new Intl.DateTimeFormat("zh-CN", {
 export default function ProjectDetail({
   project,
   user,
+  version = 0,
   onClose,
   onEdit,
   onClosure,
 }: {
   project: Project;
   user: User;
+  version?: number;
   onClose: () => void;
   onEdit: () => void;
   onClosure: () => void;
@@ -64,7 +66,7 @@ export default function ProjectDetail({
     return () => {
       current = false;
     };
-  }, [project.project_no, project.closure?.audit_status]);
+  }, [project.project_no, project.closure?.audit_status, version]);
   const closure = project.closure;
   const closureActionLabel = isAdmin
     ? currentAudit === "pending"

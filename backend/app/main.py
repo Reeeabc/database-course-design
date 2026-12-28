@@ -1,5 +1,8 @@
+import asyncio
 from collections import deque
+from contextlib import asynccontextmanager
 from datetime import date
+import json
 import os
 import re
 import threading
@@ -7,6 +10,7 @@ import time
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import Field, StringConstraints, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -20,12 +24,14 @@ from .api_common import (
 )
 from .auth import Admin, USER_CONTEXT_SELECT, User, serialize_user
 from .config import (
+    DATABASE_URL,
     SESSION_MAX_AGE_SECONDS,
     SESSION_SECRET,
     SESSION_SECURE,
 )
 from .db import engine
 from .projects import router as projects_router
+from .realtime import RealtimeBroker
 from .security import MAX_PASSWORD_LENGTH, hash_password, verify_password
 
 
@@ -39,7 +45,19 @@ _register_attempts: dict[str, deque[float]] = {}
 _register_lock = threading.Lock()
 
 
-app = FastAPI(title="科研项目管理系统 API", version="1.0.0")
+realtime_broker = RealtimeBroker(DATABASE_URL)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await realtime_broker.start()
+    try:
+        yield
+    finally:
+        await realtime_broker.stop()
+
+
+app = FastAPI(title="科研项目管理系统 API", version="1.0.0", lifespan=lifespan)
 app.add_middleware(
     SessionMiddleware,
     secret_key=SESSION_SECRET,
@@ -194,6 +212,40 @@ def health():
     with engine.connect() as connection:
         connection.execute(text("SELECT 1"))
     return {"status": "ok"}
+
+
+@app.get("/api/events")
+async def stream_events(request: Request, user: User):
+    queue = realtime_broker.subscribe()
+
+    async def event_stream():
+        try:
+            yield 'retry: 3000\nevent: connected\ndata: {"status":"ok"}\n\n'
+            while not realtime_broker.is_stopped:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=25.0)
+                except TimeoutError:
+                    if await request.is_disconnected():
+                        break
+                    yield ": keepalive\n\n"
+                    continue
+                if event is None:
+                    break
+                yield f"event: change\ndata: {json.dumps(event, separators=(',', ':'))}\n\n"
+        except asyncio.CancelledError:
+            raise
+        finally:
+            realtime_broker.unsubscribe(queue)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.get("/api/auth/departments")

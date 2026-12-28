@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Building2, ClipboardList, FlaskConical, LayoutDashboard, LogOut, Users } from "lucide-react";
-import { type Dashboard, type Department, type Page, type Project, type Researcher, type ResearcherWithStats, type User } from "./api";
+import { api, type Dashboard, type Department, type Page, type Project, type Researcher, type ResearcherWithStats, type User } from "./api";
 import { DialogLoading } from "./components/ui/DialogFrame";
 import { ErrorNotice, TableSkeleton } from "./components/ui/primitives";
 import { SegmentedControl, type SegmentedOption } from "./components/ui/SegmentedControl";
@@ -63,6 +63,21 @@ export default function Workspace({
     const timer = window.setTimeout(() => setHighlightedNo(null), 2600);
     return () => window.clearTimeout(timer);
   }, [highlightedNo]);
+  const selectedNo = selected?.project_no ?? null;
+  useEffect(() => {
+    if (!selectedNo || form !== null || version === 0) return;
+    const controller = new AbortController();
+    api<Project>(`/projects/${encodeURIComponent(selectedNo)}`, { signal: controller.signal })
+      .then((fresh) => {
+        if (!controller.signal.aborted) {
+          setSelected((current) => (current?.project_no === selectedNo ? fresh : current));
+        }
+      })
+      .catch(() => {
+        /* Keep currently displayed project detail if background sync fails */
+      });
+    return () => controller.abort();
+  }, [selectedNo, form, version]);
   const editingProject = form === "new" || form === "edit";
   const needsLookups = editingProject || searchOpen;
   const departmentList = useApiResource<Department[]>(
@@ -292,6 +307,7 @@ export default function Workspace({
             <ProjectDetail
               project={selected}
               user={user}
+              version={version}
               onClose={() => setSelected(null)}
               onEdit={() => setForm("edit")}
               onClosure={() => setForm("closure")}
