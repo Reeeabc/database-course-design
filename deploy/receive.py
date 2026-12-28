@@ -18,6 +18,7 @@ WEB = Path("/var/www/research-projects")
 REPO = "Reeeabc/database-course-design"
 REPO_ID = "1515033882"
 IMAGE = "research-projects-api"
+BASELINE = f"localhost/{IMAGE}:baseline"
 COMPOSE = ("docker", "compose", "--env-file", ".env.nginx", "-f", "compose.nginx.yaml")
 
 
@@ -43,8 +44,8 @@ def receive(stream, work):
     package = work / "release.tar.gz"
     with package.open("xb") as out:
         while chunk := stream.read(1024 * 1024):
-            if out.tell() + len(chunk) > 256 * 1024 * 1024:
-                raise ValueError("Release exceeds 256 MiB")
+            if out.tell() + len(chunk) > 16 * 1024 * 1024:
+                raise ValueError("Release exceeds 16 MiB")
             out.write(chunk)
     return sha, package
 
@@ -72,18 +73,32 @@ def unpack(package, static):
                 raise ValueError("Invalid archive entry")
             if item.isdir():
                 continue
-            if path in (Path("api.tar"), Path("version")):
+            if path in (Path("version"), Path("backend/Dockerfile"), Path("backend/requirements.txt")):
+                dest = package.parent / path
+            elif path.parts[:2] == ("backend", "app"):
                 dest = package.parent / path
             elif path.parts[:1] == ("dist",):
                 dest = static / path.relative_to("dist")
-                dest.parent.mkdir(parents=True, exist_ok=True)
             else:
                 raise ValueError("Unexpected release file")
+            dest.parent.mkdir(parents=True, exist_ok=True)
             with archive.extractfile(item) as src, dest.open("xb") as out:
                 shutil.copyfileobj(src, out)
     if not (static / "index.html").stat().st_size:
         raise ValueError("Empty frontend")
     return (package.parent / "version").read_text().strip()
+
+
+def build_api(work, version):
+    backend = work / "backend"
+    for name in ("Dockerfile", "requirements.txt"):
+        if (backend / name).read_bytes() != (ROOT / "backend" / name).read_bytes():
+            raise ValueError(f"Update the host's trusted API baseline first ({name} changed)")
+    if not (backend / "app/main.py").is_file():
+        raise ValueError("Missing API application")
+    run("docker", "image", "inspect", "--format", "{{.Id}}", BASELINE)
+    run("docker", "build", "--network=none", "--pull=false",
+        "-f", str(ROOT / "deploy/update.Dockerfile"), "-t", f"{IMAGE}:ci-{version}", str(backend))
 
 
 def version_key(version):
@@ -122,8 +137,8 @@ def publish(work, static, version):
     health()
     container = run(*COMPOSE, "ps", "-q", "api")
     previous = run("docker", "inspect", "-f", "{{.Image}}", container)
+    build_api(work, version)
     run("deploy/backup.sh")
-    run("docker", "load", "-i", str(work / "api.tar"))
     run("docker", "tag", previous, f"{IMAGE}:previous")
     target = releases / version
     static.chmod(0o755)

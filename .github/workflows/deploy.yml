@@ -33,12 +33,12 @@ jobs:
           npm ci
           npx --no-install tsc --noEmit
           npm run build
-      - name: Package the tested image and static files
+      - name: Package application code and static files
         run: |
-          version="$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
-          printf '%s\n' "$version" > version
-          docker save -o api.tar "research-projects-api:ci-$version"
-          tar -czf release.tar.gz version api.tar -C frontend dist
+          printf '%s\n' "$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" > version
+          git archive --format=tar HEAD backend/app backend/requirements.txt backend/Dockerfile > release.tar
+          tar -rf release.tar version -C frontend dist
+          gzip -9 release.tar
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release

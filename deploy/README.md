@@ -132,7 +132,7 @@ checkdb=research_restore_$(date +%s)
 
 ### 服务器一次性接入
 
-先完成上文的首次上线、站点验收和备份恢复验证。以下适用于 **Linux amd64**，需 Python 3.10+ 和支持下述离线验证参数的 GitHub CLI。服务器不需要 GitHub 访问令牌。确认已安装当前版本的 `compose.nginx.yaml`、`deploy/backup.sh` 和 [deploy/receive.py](receive.py)，并确保这些文件、生产配置、站点目录及父目录仅能由 root 修改。接收脚本不会自动更新这些文件。
+先完成上文的首次上线、站点验收和备份恢复验证。以下适用于 **Linux amd64**，需 Python 3.10+ 和支持下述离线验证参数的 GitHub CLI。可以将通过校验的 Linux 版 `gh` 单独安装在 `/opt/research-projects/bin/gh`。服务器不需要 GitHub 访问令牌。确认已安装当前版本的 `compose.nginx.yaml`、`deploy/backup.sh`、[deploy/receive.py](receive.py) 和 [deploy/update.Dockerfile](update.Dockerfile)，并确保这些文件、生产配置、站点目录及父目录仅能由 root 修改。接收脚本不会自动更新这些文件。
 
 在可信管理机运行 `gh attestation trusted-root > trusted_root.jsonl`，经运维通道将文件交给服务器管理员，安装到 `/opt/research-projects/trusted_root.jsonl`。按 [GitHub 离线验证指南](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/verify-attestations-offline) 定期刷新信任根。接收端固定校验仓库名和 ID、工作流路径、来源分支、提交 SHA 及 GitHub 托管的 Runner。换仓库或重命名工作流要单独审核并更新接收端。
 
@@ -148,6 +148,7 @@ test -s "$web/dist/index.html" && test ! -L "$web/dist" || exit 1
 test ! -e "$web/releases/0-0" || exit 1
 if grep -q '^RESEARCH_LIVE_API_IMAGE=' .env.nginx; then exit 1; fi
 current=$(docker inspect -f '{{.Image}}' "$("${dc[@]}" ps -q api)")
+docker tag "$current" localhost/research-projects-api:baseline
 docker tag "$current" research-projects-api:live
 printf '\nRESEARCH_LIVE_API_IMAGE=research-projects-api:live\n' >> .env.nginx
 "${dc[@]}" config --quiet
@@ -159,16 +160,20 @@ curl -fsS http://127.0.0.1:18001/api/health
 
 `RESEARCH_LIVE_API_IMAGE` 仅覆盖 API。管理工具仍使用初装时受控的 `RESEARCH_API_IMAGE` 或默认本地镜像，避免让自动发布的应用镜像获得数据库所有者权限。
 
+首次准备基准镜像时，确认 `backend/Dockerfile` 和 `backend/requirements.txt` 与构建该镜像的版本一致。Runner 仍然完整构建并测试 API。为减少跨境传输量，签名包仅含版本、静态文件、后端应用源码和上述两个文件。服务器逐字节比对这两个文件，然后用本机基准镜像和固定的 `deploy/update.Dockerfile` 离线替换应用层。上传的 Dockerfile 仅用于比对，禁止执行。
+
+若依赖或镜像构建方式变动，自动更新会在切换服务前停止。在可信机器构建、测试并通过运维通道导入新的完整 API 镜像，审核更新脚本的兼容性，保留旧基准镜像标签和对应文件。将新镜像标记为 `localhost/research-projects-api:baseline`，同步服务器上的两份比对文件，再手动运行工作流。定期更新基准镜像以获取安全修复。
+
 在 SSH 用户的 `~/.ssh/authorized_keys` **追加**一行受限公钥，保留原有运维入口。替换末尾的公钥占位符，禁止单独追加裸公钥。下例适用于已有免密 sudo 的运维账号。不要为此授予新账号完整 sudo 权限。
 
 ```text
-restrict,command="test \"$SSH_ORIGINAL_COMMAND\" = release && exec /usr/bin/sudo -n /usr/bin/env -i HOME=/root PATH=/usr/local/bin:/usr/bin:/bin /usr/bin/python3 -I /opt/research-projects/deploy/receive.py" ssh-ed25519 替换为专用公钥数据 research-projects-production
+restrict,command="test \"$SSH_ORIGINAL_COMMAND\" = release && exec /usr/bin/sudo -n /usr/bin/env -i HOME=/root PATH=/opt/research-projects/bin:/usr/local/bin:/usr/bin:/bin /usr/bin/python3 -I /opt/research-projects/deploy/receive.py" ssh-ed25519 替换为专用公钥数据 research-projects-production
 ```
 
 ### 启用与故障处理
 
 确认默认分支已经包含工作流，构建通过，服务器已就绪。设置仓库变量 `DEPLOY_ENABLED=true`，在 Actions → Check and deploy → Run workflow 选择 `main` 验证。随后每次推送到 `main` 都会自动运行。若显示部署跳过，检查开关、分支保护和仓库名。停用开关只阻止后续发布，紧急吊销需移除服务器上对应的受限公钥。
 
-- 发布任务串行执行。接收端在校验签名后按工作流运行序号和尝试次数拒绝旧包，先备份再载入镜像。仅用 `--no-deps --no-build` 更新 API。数据库迁移、Nginx 配置和证书变更仍由管理员独立处理。
+- 发布任务串行执行。接收端在校验签名后按工作流运行序号和尝试次数拒绝旧包，离线构建新应用镜像后先备份再切换。仅用 `--no-deps --no-build` 更新 API。数据库迁移、Nginx 配置和证书变更仍由管理员独立处理。
 - API 健康和邀请码检查通过后才原子切换 `dist`。失败时保留旧前端并尝试恢复旧 API。若中断或恢复失败，核对 `dist` 指向和容器状态，将 `research-projects-api:previous` 重新标记为 `research-projects-api:live` 并单独重建 API。先确认标签对应正确版本。不要重放初始化脚本。
 - 每次发布后验证原网站、新站首页和 `/api/health`。观察磁盘用量，按需人工清理本项目已确认不再需要的旧版本目录和 `:ci-*` 标签，保留当前及回退版本。不得全局清理 Docker 资源。

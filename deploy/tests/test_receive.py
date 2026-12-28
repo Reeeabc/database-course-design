@@ -52,6 +52,7 @@ class ReleaseTests(unittest.TestCase):
                 receive.unpack(self.package, self.static)
 
     def prepare_site(self):
+        self.enterContext(patch.object(receive, "build_api"))
         old = self.work / "releases/9-1"
         old.mkdir(parents=True)
         (old / "index.html").write_text("old")
@@ -74,7 +75,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual((self.work / "dist/index.html").read_text(), "new")
         calls = run.call_args_list
         self.assertLess(calls.index(call("deploy/backup.sh")),
-                        calls.index(call("docker", "load", "-i", str(self.work / "api.tar"))))
+                        calls.index(call("docker", "tag", f"{receive.IMAGE}:ci-10-1", f"{receive.IMAGE}:live")))
         self.assertIn(call(*receive.COMPOSE, "up", "-d", "--no-deps", "--no-build",
                            "--wait", "--wait-timeout", "100", "api"), calls)
 
@@ -88,3 +89,25 @@ class ReleaseTests(unittest.TestCase):
         ])
         self.assertEqual((self.work / "dist/index.html").read_text(), "old")
         self.assertFalse((self.work / "releases/10-1").exists())
+
+    @patch.object(receive, "run")
+    def test_changed_baseline_stops_before_docker(self, run):
+        root = Path(__file__).resolve().parents[2]
+        with patch.object(receive, "ROOT", root):
+            backend = self.work / "backend"
+            backend.mkdir()
+            for name in ("Dockerfile", "requirements.txt"):
+                (backend / name).write_bytes((root / "backend" / name).read_bytes())
+            (backend / "requirements.txt").write_text("changed")
+            with self.assertRaisesRegex(ValueError, "baseline"):
+                receive.build_api(self.work, "10-1")
+            run.assert_not_called()
+
+    @patch.object(receive, "run")
+    def test_build_uses_host_recipe_offline(self, run):
+        root = Path(__file__).resolve().parents[2]
+        with patch.object(receive, "ROOT", root):
+            receive.build_api(root, "10-1")
+        args = run.call_args.args
+        self.assertIn("--network=none", args)
+        self.assertEqual(args[args.index("-f") + 1], str(root / "deploy/update.Dockerfile"))
