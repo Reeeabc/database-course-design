@@ -33,6 +33,7 @@ psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f
 - `DATABASE_URL`：应用数据库连接，使用 SQLAlchemy Psycopg 格式 `postgresql+psycopg://user:password@host:5432/research_projects`。
 - `SESSION_SECRET`：至少 32 字节的随机密钥。
 - `SESSION_SECURE`：本机 HTTP 开发用 `false`，启用 HTTPS 后设为 `true`。
+- `SESSION_MAX_AGE_SECONDS`：会话有效期（秒，可选，默认 `28800` 即 8 小时）。
 - `APP_ORIGIN`：允许的前端 Origin。开发默认允许 `http://localhost:5173` 和 `http://127.0.0.1:5173`。云端应设置为正式 HTTPS 域名。
 
 安装依赖并从仓库根目录启动：
@@ -68,9 +69,10 @@ python -m app.accounts upsert r2021001 --role researcher --employee-no R2021001
 - 实时变更推送：`GET /api/events`（需登录，基于 PostgreSQL `LISTEN/NOTIFY` 的 SSE `text/event-stream`，进程内复用单条数据库监听连接并自动重连、发送心跳与限制最大订阅数）。
 
 权限与安全边界：
-- 除健康检查、公开部门列表与注册/登录接口外，所有业务读取要求登录。
+- 除健康检查、公开部门列表与注册/登录接口外，所有业务读取及实时订阅（`GET /api/events`）均要求登录。
 - `researcher`（科研人员）可浏览全站信息、通过 `PATCH /api/auth/profile` 更新本人联系方式及通过 `POST /api/auth/change-password` 修改本人密码；可新建本人负责的项目、在未申请或未通过状态编辑本人项目基本信息，并提交/重提结题申请（仅可选 `none / pending`，不可修改 `grade / evaluation`）；不能编辑部门或其他科研人员信息。
-- `admin`（系统管理员）可维护部门、既有科研人员与全部项目，并按“必须先经待审计”规则执行 `pending -> pass / fail` 与 `pass -> fail` 审核。
+- `admin`（系统管理员）可通过 `POST /api/auth/change-password` 修改本人密码（12–512 位），不可调用 `PATCH /api/auth/profile`（返回 `403`）；可维护部门、既有科研人员与全部项目，并按“必须先经待审计”规则执行 `pending -> pass / fail` 与 `pass -> fail` 审核。
+- 注册（`POST /api/auth/register`）、管理员编辑人员（`PATCH /api/researchers/{id}`）与科研人员更新个人档案（`PATCH /api/auth/profile`）共享统一的邮箱格式校验规则。
 - 浏览器写入请求均受 `APP_ORIGIN` 同源校验保护，会话 Cookie 使用 `HttpOnly` 和 `SameSite=Lax`。
 
 ## 后端验证

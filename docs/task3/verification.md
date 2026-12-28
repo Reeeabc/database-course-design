@@ -144,7 +144,7 @@ ROLLBACK;
 
 ## 2026 年 12 月 28 日个人中心、`projects(leader_id)` 索引与统一邮箱校验复验
 
-在隔离临时 PostgreSQL 18 容器（`127.0.0.1:15432`）、独立 FastAPI（`research_app` 角色）及生产构建静态代理（`127.0.0.1:15173`）上使用真实 Chrome（`browse --local`，`1440×900` 与 `390×844`）完成端到端验收，随后对本机 `research_projects` 库执行 `pg_dump -F c` 备份并应用 `005` 迁移。
+源码基线为 `f1f4056`。在隔离临时 PostgreSQL 18 容器（`127.0.0.1:15432`）、独立 FastAPI（`research_app` 角色）及生产构建静态代理（`127.0.0.1:15173`）上使用真实 Chrome（`browse --local`，`1440×900` 与 `390×844`）完成端到端验收，随后对本机 `research_projects` 库执行 `pg_dump -F c` 备份并应用 `005` 迁移。
 
 | 场景 | 实测结果 |
 | --- | --- |
@@ -156,7 +156,7 @@ ROLLBACK;
 
 ## 2026 年 12 月 28 日 PostgreSQL `LISTEN/NOTIFY` + SSE 多终端实时同步复验
 
-在隔离临时 PostgreSQL 18 容器（`127.0.0.1:15433`）、独立 FastAPI（`research_app` 最小权限角色）与生产构建流式代理（`127.0.0.1:15174`）上完成事务语义、鉴权与双账号真实 Chrome 实时同步验收，随后备份并无损升级本机 `research_projects` 库。
+源码基线为 `5ee2525`。在隔离临时 PostgreSQL 18 容器（`127.0.0.1:15433`）、独立 FastAPI（`research_app` 最小权限角色）与生产构建流式代理（`127.0.0.1:15174`）上完成事务语义、鉴权与双账号真实 Chrome 实时同步验收，随后备份并无损升级本机 `research_projects` 库。
 
 | 场景 | 实测结果 |
 | --- | --- |
