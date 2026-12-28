@@ -115,7 +115,11 @@ checkdb=research_restore_$(date +%s)
 
 ## 5. GitHub Actions 日常更新
 
-[工作流](../.github/workflows/deploy.yml)只在推送到 `main` 或从该分支手动运行时构建。未启用发布时也会测试 API 镜像和发布脚本，检查前端类型并打包。构建任务不接触部署密钥。归档在 GitHub 保留两天，公开仓库的产物按公开内容对待。
+推送到 `main` 时，如果所有改动都在 `docs/`、`.handoffs/` 或是任意目录下的 `.md` 文件，[工作流](../.github/workflows/deploy.yml)会跳过整次构建和部署。只要同时改了其他文件就照常运行。仍可在 Actions 中选择 `main` 手动发布。
+
+构建期间若 `main` 有新提交，发布前会比对差异。仅有文档变化时原构建可继续。发现其他变化或比对结果达到 300 个文件时会停止，以免遗漏被截断的差异。若因此没有新版本上线，核对最新提交后可手动运行。
+
+未启用发布时也会测试 API 镜像和发布脚本，检查前端类型并打包。构建任务不接触部署密钥。归档在 GitHub 保留两天，公开仓库的产物按公开内容对待。
 
 ### GitHub 设置
 
@@ -172,7 +176,7 @@ restrict,command="test \"$SSH_ORIGINAL_COMMAND\" = release && exec /usr/bin/sudo
 
 ### 启用与故障处理
 
-确认默认分支已经包含工作流，构建通过，服务器已就绪。设置仓库变量 `DEPLOY_ENABLED=true`，在 Actions → Check and deploy → Run workflow 选择 `main` 验证。随后每次推送到 `main` 都会自动运行。若显示部署跳过，检查开关、分支保护和仓库名。停用开关只阻止后续发布，紧急吊销需移除服务器上对应的受限公钥。
+确认默认分支已经包含工作流，构建通过，服务器已就绪。设置仓库变量 `DEPLOY_ENABLED=true`，在 Actions → Check and deploy → Run workflow 选择 `main` 验证。若工作流已运行但部署任务跳过，检查开关、分支保护和仓库名。停用开关只阻止后续发布，紧急吊销需移除服务器上对应的受限公钥。
 
 - 发布任务串行执行。接收端在校验签名后按工作流运行序号和尝试次数拒绝旧包，离线构建新应用镜像后先备份再切换。仅用 `--no-deps --no-build` 更新 API。数据库迁移、Nginx 配置和证书变更仍由管理员独立处理。
 - API 健康和邀请码检查通过后才原子切换 `dist`。失败时保留旧前端并尝试恢复旧 API。若中断或恢复失败，核对 `dist` 指向和容器状态，将 `research-projects-api:previous` 重新标记为 `research-projects-api:live` 并单独重建 API。先确认标签对应正确版本。不要重放初始化脚本。

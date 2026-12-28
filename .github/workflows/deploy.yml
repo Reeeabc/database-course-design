@@ -3,6 +3,10 @@ name: Check and deploy
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - '.handoffs/**'
   workflow_dispatch:
 
 permissions:
@@ -69,11 +73,21 @@ jobs:
         with:
           name: release
       - name: Reject obsolete builds
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          test "$GITHUB_SHA" = "$head_sha"
+          if [[ "$GITHUB_SHA" != "$head_sha" ]]; then
+            # A docs-only push starts no replacement build. Match paths-ignore
+            # above, checking both sides of renames and rejecting truncated diffs.
+            gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$head_sha" |
+              jq -e '
+                def doc: endswith(".md") or startswith("docs/") or startswith(".handoffs/");
+                .status == "ahead" and (.files | type == "array" and length < 300)
+                and all(.files[]; (.filename | doc) and ((.previous_filename // .filename) | doc))
+              '
+          fi
       - name: Attest the release
         id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
