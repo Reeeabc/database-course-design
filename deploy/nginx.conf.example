@@ -1,0 +1,65 @@
+# Include in http {} via sites-enabled. Replace research.example.com in this file.
+# Empty map keys do not consume rate-limit slots for other paths or sites.
+map $uri $research_login_key {
+    default "";
+    /api/auth/login $binary_remote_addr;
+}
+map $uri $research_register_key {
+    default "";
+    /api/auth/register $binary_remote_addr;
+}
+limit_req_zone $research_login_key zone=research_login:1m rate=30r/m;
+limit_req_zone $research_register_key zone=research_register:1m rate=10r/m;
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name research.example.com;
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/research-projects/acme;
+    }
+    location / {
+        return 301 https://research.example.com$request_uri;
+    }
+}
+
+# HTTPS
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name research.example.com;
+    ssl_certificate /etc/letsencrypt/live/research.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/research.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    root /var/www/research-projects/dist;
+    index index.html;
+    client_max_body_size 1m;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy same-origin always;
+    add_header Strict-Transport-Security "max-age=15552000" always;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+    location /api/ {
+        limit_req zone=research_login burst=8 nodelay;
+        limit_req zone=research_register burst=4 nodelay;
+        limit_req_status 429;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_pass http://127.0.0.1:18001;
+
+        location = /api/events {
+            proxy_buffering off;
+            proxy_cache off;
+            gzip off;
+            proxy_read_timeout 3600s;
+            proxy_pass http://127.0.0.1:18001;
+        }
+    }
+}

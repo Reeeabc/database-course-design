@@ -1,0 +1,90 @@
+# Independent stack for a host running Nginx. Do not merge with compose.yaml.
+name: research-projects
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app: &app
+  image: ${RESEARCH_API_IMAGE:-research-projects-api:local}
+  pull_policy: never
+  user: "65532:65532"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  mem_limit: 384m
+  cpus: 0.75
+  logging: *logging
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=50"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: research_projects
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Generate .env.nginx first}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    mem_limit: 512m
+    cpus: 0.75
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "research_projects"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+
+  api:
+    <<: *app
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    command:
+      - uvicorn
+      - app.main:app
+      - --host=0.0.0.0
+      - --port=8000
+      - --workers=1
+      - --proxy-headers
+      - --forwarded-allow-ips=127.0.0.1,${RESEARCH_NET_PREFIX:-172.30.83}.1
+    environment:
+      DATABASE_URL: postgresql+psycopg://research_app:${APP_DB_PASSWORD:?Generate .env.nginx first}@db:5432/research_projects
+      APP_ORIGIN: https://${RESEARCH_DOMAIN:?Specify the public hostname}
+      SESSION_SECRET: ${SESSION_SECRET:?Generate .env.nginx first}
+      SESSION_SECURE: "true"
+      REGISTER_INVITE_CODE: ${REGISTER_INVITE_CODE:?An invite code is required on the public site}
+      MAX_RESEARCHER_ACCOUNTS: ${MAX_RESEARCHER_ACCOUNTS:-200}
+    ports:
+      - "127.0.0.1:18001:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  account-admin:
+    <<: *app
+    profiles: [admin-tools]
+    entrypoint: ["python", "-m", "app.accounts"]
+    environment:
+      ACCOUNT_DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:?Generate .env.nginx first}@db:5432/research_projects
+
+volumes:
+  postgres_data:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${RESEARCH_NET_PREFIX:-172.30.83}.0/24
+          gateway: ${RESEARCH_NET_PREFIX:-172.30.83}.1

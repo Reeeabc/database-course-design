@@ -9,7 +9,7 @@
 | **前端** | React 19、TypeScript 5、Vite 6、React Router 7、Tailwind CSS 4；TanStack Table 8（分页台账表格）、ECharts 6（统计图表）、Radix Dialog（弹窗与详情抽屉）、Lucide 图标、Outfit 字体；原生 `EventSource` 订阅实时同步 |
 | **后端** | Python 3.12、FastAPI、Uvicorn、Pydantic v2、Starlette `SessionMiddleware`（`itsdangerous` 签名会话 Cookie、`HttpOnly` / `SameSite=Lax`）；SQLAlchemy 2 Core + Psycopg 3（含单连接异步 `LISTEN`）；随机盐 `scrypt` 密码哈希 |
 | **数据库** | PostgreSQL 18（8 张规范化表，满足 3NF / BCNF）；内置 `CHECK` / 外键 / 跨表日期与审计历史触发器、`SECURITY DEFINER` 最小权限函数、`LISTEN/NOTIFY` 事务提交事件广播 |
-| **部署与运维** | Docker Compose、Node.js 22（多阶段构建前端）、Caddy 2（同源托管前端静态产物并转发 `/api/*` 与 SSE 长连接，数据库与 API 仅内网互通） |
+| **部署与运维** | Docker Compose、Node.js 22，支持宿主机 Nginx 独立站点或 Caddy 2，同源托管静态前端、API 与 SSE |
 
 ## 核心特性
 
@@ -102,6 +102,12 @@ PYTHONPATH=backend .venv/bin/python -m unittest discover -s backend/tests -v
 
 ## 云服务器部署
 
+**已有 Nginx 的服务器**请使用[独立站点部署指南](deploy/README.md)和 `compose.nginx.yaml`。该方案复用 80/443，API 仅绑定 `127.0.0.1:18001`，PostgreSQL 18 使用独立卷且不发布端口。部署脚本支持随机密钥生成、空库初始化、定时备份与恢复校验。不要同时启动下方的 Caddy。
+
+公网注册应设置 `REGISTER_INVITE_CODE`，科研人员账号上限由 `MAX_RESEARCHER_ACCOUNTS` 控制。登录失败退避、IP 限流与注册规则见[后端文档](backend/README.md#登录与注册保护)。
+
+### 独占 80/443 的 Caddy 部署
+
 使用 Docker Compose 运行 PostgreSQL 18、API 和 Caddy。部署到新服务器时：
 
 1. 安装 Docker Engine 和 Compose 插件，配置域名 DNS 指向服务器，并允许服务器接受 80/443 端口的 HTTPS 流量。
@@ -121,7 +127,7 @@ PYTHONPATH=backend .venv/bin/python -m unittest discover -s backend/tests -v
 
 容器只对公网发布 Caddy 的 HTTP/HTTPS 端口。PostgreSQL 5432 与 API 8000 不映射到宿主机端口。PostgreSQL 数据持久化在 `postgres_data` 卷，Caddy 证书和状态分别保存在 `caddy_data` 与 `caddy_config` 卷。正式云端使用独立数据库凭据和强随机会话密钥，不复用开发机账号。
 
-服务器已有统一网关或反向代理时，可调整 `compose.yaml` 的 Web 端口映射和 Caddy 域名配置以适配现有入口。备份部署卷或数据库应通过 PostgreSQL 原生备份流程进行，并定期验证恢复。
+备份部署卷或数据库应通过 PostgreSQL 原生备份流程进行，并定期验证恢复。
 
 本地 Compose 冒烟检查可在 `.env` 中把 `HTTP_PORT`、`HTTPS_PORT` 设为本机空闲的高位端口。仅在专用测试环境执行。不要对承载真实数据库数据的卷运行 `docker compose down -v`。
 
