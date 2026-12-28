@@ -10,7 +10,10 @@ FastAPI 服务使用 SQLAlchemy Core 和 Psycopg 3 连接 PostgreSQL。当前开
 2. `backend/sql/002_seed.sql` 添加虚构的演示部门、人员和项目。
 3. `backend/sql/003_app_grants.sql` 为 `research_app` 授予应用所需最小权限。
 
-若需在**已有旧版数据库**上无损升级到“科研人员 / 管理员”双角色及四态经费审计状态，先执行 `pg_dump` 备份，再运行幂等增量迁移脚本 `backend/sql/004_user_system_and_audit_status.sql`。
+若需在**已有旧版数据库**上无损升级，请先执行 `pg_dump` 备份，再按需依次运行幂等增量迁移脚本：
+
+- `backend/sql/004_user_system_and_audit_status.sql`：升级为“科研人员 / 管理员”双角色及四态经费审计状态。
+- `backend/sql/005_account_self_service_and_leader_idx.sql`：补充 `projects(leader_id)` 索引、新增 `change_own_password(BIGINT, VARCHAR)` 安全函数并授予 `research_app` 执行权。
 
 例如，在 PostgreSQL 容器主机可达的 shell 中执行：
 
@@ -20,7 +23,7 @@ psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f
 psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f backend/sql/003_app_grants.sql
 ```
 
-`003_app_grants.sql` 假定登录角色 `research_app` 已经创建。该角色可读写部门、项目和结题表，对科研人员表仅保留查询与更新权限（不允许直接插入），可读取审计历史和账号表，并可调用 `next_project_no()` 与 `register_researcher_account(...)` 安全函数。科研人员自助注册经 `SECURITY DEFINER` 函数原子按部门生成 `{部门代码}{YYYY}{001}` 工号并固定写入 `role = 'researcher'`；管理员账号仅通过数据库所有者连接维护，不向应用开放 `app_users` 写权限。项目编号由数据库函数按上海日期加四位日流水原子生成。
+`003_app_grants.sql` 假定登录角色 `research_app` 已经创建。该角色可读写部门、项目和结题表，对科研人员表仅保留查询与更新权限（不允许直接插入），可读取审计历史和账号表，并可调用 `next_project_no()`、`register_researcher_account(...)` 与 `change_own_password(BIGINT, VARCHAR)` 安全函数。科研人员自助注册经 `SECURITY DEFINER` 函数原子按部门生成 `{部门代码}{YYYY}{001}` 工号并固定写入 `role = 'researcher'`；自助修改密码经 `change_own_password(...)` 仅更新自身密码摘要，不向应用开放 `app_users` 写权限；管理员账号仅通过数据库所有者连接维护。项目编号由数据库函数按上海日期加四位日流水原子生成。
 
 ## 配置与启动
 
@@ -55,7 +58,7 @@ python -m app.accounts upsert r2021001 --role researcher --employee-no R2021001
 
 ## API
 
-- 登录与自助注册：`GET /api/auth/departments`（公开最小部门列表）、`POST /api/auth/register`、`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout`。
+- 登录、自助注册与个人中心：`GET /api/auth/departments`（公开最小部门列表）、`POST /api/auth/register`、`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/change-password`（管理员 12–512 位、科研人员 8–512 位，保留首尾空格）、`PATCH /api/auth/profile`（仅科研人员自维护本人 `phone` 与 `email`）、`POST /api/auth/logout`。
 - 项目：`GET /api/projects`、`GET /api/projects/{project_no}`、`POST /api/projects`、`PATCH /api/projects/{project_no}`。
 - 结题与审计：`PUT /api/projects/{project_no}/closure`。
 - 审计历史：`GET /api/projects/{project_no}/audit-history`。
@@ -64,13 +67,13 @@ python -m app.accounts upsert r2021001 --role researcher --employee-no R2021001
 
 权限与安全边界：
 - 除健康检查、公开部门列表与注册/登录接口外，所有业务读取要求登录。
-- `researcher`（科研人员）可新建本人负责的项目、在未申请或未通过状态编辑本人项目基本信息，并提交/重提结题申请（仅可选 `none / pending`，不可修改 `grade / evaluation`）；不能编辑部门或科研人员。
+- `researcher`（科研人员）可浏览全站信息、通过 `PATCH /api/auth/profile` 更新本人联系方式及通过 `POST /api/auth/change-password` 修改本人密码；可新建本人负责的项目、在未申请或未通过状态编辑本人项目基本信息，并提交/重提结题申请（仅可选 `none / pending`，不可修改 `grade / evaluation`）；不能编辑部门或其他科研人员信息。
 - `admin`（系统管理员）可维护部门、既有科研人员与全部项目，并按“必须先经待审计”规则执行 `pending -> pass / fail` 与 `pass -> fail` 审核。
 - 浏览器写入请求均受 `APP_ORIGIN` 同源校验保护，会话 Cookie 使用 `HttpOnly` 和 `SameSite=Lax`。
 
 ## 后端验证
 
-安装后端依赖后，从仓库根目录运行回归测试（15 项单元测试，覆盖注册校验、系统内禁建人员、双角色项目与结题权限隔离、管理员严格审计流转及数据库约束映射，无需连接数据库）：
+安装后端依赖后，从仓库根目录运行回归测试（20 项单元测试，覆盖注册校验、共享邮箱校验、修改密码角色长度与首尾空格保留、个人档案更新权限边界、系统内禁建人员、双角色项目与结题权限隔离、管理员严格审计流转及数据库约束映射，无需连接数据库）：
 
 ```sh
 PYTHONPATH=backend python -m unittest discover -s backend/tests -v

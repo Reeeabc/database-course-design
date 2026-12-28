@@ -9,7 +9,8 @@ from .db import engine
 USER_CONTEXT_SELECT = """
     SELECT u.id, u.username, u.password_hash, u.role, u.is_active,
            u.researcher_id, r.name AS researcher_name, r.employee_no,
-           r.department_id, d.name AS department_name
+           r.department_id, d.name AS department_name,
+           r.title, r.email, r.phone
     FROM app_users AS u
     LEFT JOIN researchers AS r ON r.id = u.researcher_id
     LEFT JOIN departments AS d ON d.id = r.department_id
@@ -25,6 +26,9 @@ def serialize_user(row) -> dict:
         "employee_no": row["employee_no"],
         "department_id": row["department_id"],
         "department_name": row["department_name"],
+        "title": row.get("title"),
+        "email": row.get("email"),
+        "phone": row.get("phone"),
     }
 
 

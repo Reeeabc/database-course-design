@@ -18,10 +18,12 @@ const Researchers = lazy(() => import("./Researchers"));
 const ProjectDetail = lazy(() => import("./ProjectDetail"));
 const ProjectForm = lazy(() => import("./ProjectForms").then((module) => ({ default: module.ProjectForm })));
 const ClosureForm = lazy(() => import("./ProjectForms").then((module) => ({ default: module.ClosureForm })));
+const AccountModal = lazy(() => import("./AccountModal"));
 
 export default function Workspace({
   screen,
   user,
+  onUserUpdate,
   logout,
   notify,
   statistics,
@@ -31,6 +33,7 @@ export default function Workspace({
 }: {
   screen: Screen;
   user: User;
+  onUserUpdate: (user: User) => void;
   logout: () => void;
   notify: (message: string, tone?: ToastTone) => void;
   statistics: ApiResource<Dashboard>;
@@ -43,7 +46,8 @@ export default function Workspace({
     [form, setForm] = useState<"new" | "edit" | "closure" | null>(null),
     [highlightedNo, setHighlightedNo] = useState<string | null>(null),
     [scrolled, setScrolled] = useState(false),
-    [searchOpen, setSearchOpen] = useState(false);
+    [searchOpen, setSearchOpen] = useState(false),
+    [accountOpen, setAccountOpen] = useState(false);
   const admin = user.role === "admin";
   const openProject = useCallback((project: Project) => {
     setSelected(project);
@@ -161,21 +165,28 @@ export default function Workspace({
               retryLookups={retryLookups}
             />
             <div className="nav-user">
-              <div
-                className={`topbar-avatar ${admin ? "" : "topbar-avatar-researcher"}`}
+              <button
+                type="button"
+                className="nav-user-trigger"
+                onClick={() => setAccountOpen(true)}
+                aria-label="打开个人中心与账号设置"
                 title={
                   admin
-                    ? `${user.username}（系统管理员）`
-                    : `${user.researcher_name || user.username}（科研人员 · ${user.employee_no || user.username}）`
+                    ? `${user.username}（系统管理员）· 点击打开账号设置`
+                    : `${user.researcher_name || user.username}（科研人员 · ${user.employee_no || user.username}）· 点击打开个人中心`
                 }
-                aria-hidden="true"
               >
-                {(user.researcher_name || user.username).slice(0, 1).toUpperCase()}
-              </div>
-              <div className="nav-user-info">
-                <strong>{user.researcher_name || user.username}</strong>
-                <small>{admin ? "系统管理员" : `科研人员 · ${user.employee_no || user.username}`}</small>
-              </div>
+                <span
+                  className={`topbar-avatar ${admin ? "" : "topbar-avatar-researcher"}`}
+                  aria-hidden="true"
+                >
+                  {(user.researcher_name || user.username).slice(0, 1).toUpperCase()}
+                </span>
+                <span className="nav-user-info">
+                  <strong>{user.researcher_name || user.username}</strong>
+                  <small>{admin ? "系统管理员" : `科研人员 · ${user.employee_no || user.username}`}</small>
+                </span>
+              </button>
               <button
                 type="button"
                 className="icon-button topbar-sign-out"
@@ -307,6 +318,20 @@ export default function Workspace({
               onSaved={saved}
             />
           )}
+        </Suspense>
+      )}
+      {accountOpen && (
+        <Suspense fallback={<DialogLoading onClose={() => setAccountOpen(false)} />}>
+          <AccountModal
+            user={user}
+            onClose={() => setAccountOpen(false)}
+            onUserSynced={onUserUpdate}
+            onProfileSaved={(updated) => {
+              onUserUpdate(updated);
+              refresh();
+            }}
+            notify={notify}
+          />
         </Suspense>
       )}
     </div>

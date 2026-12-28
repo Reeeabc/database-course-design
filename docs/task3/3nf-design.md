@@ -76,7 +76,7 @@ closures 保存当前经费审计状态（`audit_status`：`NULL` 表示未申�
 - 科研人员可浏览全站信息、新建本人负责的项目、在未提交待审（`NULL`）或被驳回（`fail`）状态下编辑本人项目基本信息，并提交或重提结题申请（仅允许 `未申请 / 待审计`，`grade` 与 `evaluation` 对科研人员只读）。系统内不提供直接新增人员入口，统一通过未登录页面注册。
 - 管理员不可注册，由数据库所有者通过 `app.accounts` 命令行发放；可编辑部门、已有科研人员及全部项目信息，并对已提交为 `待审计` 的项目审核为 `已通过` 或 `未通过`，亦可将 `已通过` 项目复核更新为 `未通过`（不可跳过待审计直接判通过）。
 
-在账号与最小权限边界上，`research_app` 不具备 `app_users` 写权限和 `researchers` 直接插入权限；未登录页面的科研人员自助注册通过 `SECURITY DEFINER` 函数 `register_researcher_account(...)` 原子调用 `next_employee_no(department_id)` 生成 `{部门代码}{YYYY}{001}` 工号，并强制以 `role = 'researcher'` 写入关联账号，杜绝越权注册管理员。系统管理员仍仅由数据库所有者运行 `app.accounts` CLI 创建。
+在账号与最小权限边界上，`research_app` 不具备 `app_users` 写权限和 `researchers` 直接插入权限；未登录页面的科研人员自助注册通过 `SECURITY DEFINER` 函数 `register_researcher_account(...)` 原子调用 `next_employee_no(department_id)` 生成 `{部门代码}{YYYY}{001}` 工号，并强制以 `role = 'researcher'` 写入关联账号，杜绝越权注册管理员；个人中心自助修改密码通过 `SECURITY DEFINER` 函数 `change_own_password(p_user_id, p_password_hash)` 仅更新已启用账号的密码摘要，避免向应用角色开放 `app_users` 直接 `UPDATE` 权限。系统管理员仍仅由数据库所有者运行 `app.accounts` CLI 创建。此外，在 `projects(leader_id)` 建立索引 `projects_leader_idx`，支撑“仅看我的项目”筛选及科研人员按负责人统计查询。
 
 ## E-R 模型与报告截图
 

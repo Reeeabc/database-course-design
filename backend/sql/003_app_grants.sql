@@ -10,3 +10,4 @@ GRANT EXECUTE ON FUNCTION next_project_no() TO research_app;
 GRANT EXECUTE ON FUNCTION register_researcher_account(
     VARCHAR, VARCHAR, VARCHAR, BIGINT, VARCHAR, VARCHAR, VARCHAR
 ) TO research_app;
+GRANT EXECUTE ON FUNCTION change_own_password(BIGINT, VARCHAR) TO research_app;

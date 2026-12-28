@@ -621,9 +621,30 @@ a:hover { text-decoration: underline; }
 .nav-user {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   padding: 2px 0 2px 10px;
   border-left: 1px solid var(--line);
+}
+.nav-user-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 9px 3px 3px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out;
+}
+.nav-user-trigger:hover {
+  background: var(--subtle);
+  border-color: var(--line);
+}
+.nav-user-trigger:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 .nav-user-info {
   min-width: 36px;
@@ -742,7 +763,8 @@ a:hover { text-decoration: underline; }
   :root { --page-gutter: 14px; }
   .brand-mark { width: 30px; height: 30px; border-radius: 8px; }
   .nav-brand strong { font-size: 14.5px; }
-  .nav-user { padding-left: 6px; gap: 5px; border-left: 0; }
+  .nav-user { padding-left: 6px; gap: 3px; border-left: 0; }
+  .nav-user-trigger { padding: 2px; }
   .nav-user-info { display: none; }
   .floating-nav-actions { gap: 4px; }
   .project-search-trigger { width: 34px; height: 34px; }
@@ -2072,10 +2094,105 @@ a:hover { text-decoration: underline; }
 .datepicker-foot-muted { color: var(--muted); font-weight: 500; }
 .datepicker-foot-muted:hover { background: var(--subtle); color: var(--text); }
 
+/* Account Settings / Personal Center Modal */
+.account-tabs {
+  flex: none;
+  padding: 12px 24px 0;
+}
+.account-identity-card {
+  display: grid;
+  gap: 14px;
+  padding: 15px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--subtle);
+}
+.account-identity-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.account-identity-main {
+  min-width: 0;
+  flex: 1;
+}
+.account-identity-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.account-identity-title strong {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text);
+}
+.account-identity-main small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.account-role-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--brand-border);
+  background: var(--brand-soft);
+  color: var(--brand-hover);
+  font-size: 11px;
+  font-weight: 600;
+}
+.account-role-researcher {
+  border-color: rgba(16, 185, 129, 0.28);
+  background: #ecfdf5;
+  color: #065f46;
+}
+.account-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+.account-meta-grid dt {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.account-meta-grid dd {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.account-mono {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.account-meta-hint {
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.account-password-fields {
+  display: grid;
+  gap: 14px;
+}
+
 @media (max-width: 639px) {
   .login-card { padding-inline: 24px; }
   .register-grid, .register-receipt-grid { grid-template-columns: 1fr; }
   .modal-head, .form-body, .modal-actions { padding-inline: 16px; }
+  .account-tabs { padding-inline: 16px; }
   .form-grid { grid-template-columns: 1fr; }
   .drawer {
     inset: 0;
@@ -2089,4 +2206,5 @@ a:hover { text-decoration: underline; }
 }
 @media (max-width: 360px) {
   .detail-highlight { padding-inline: 9px; }
+  .account-meta-grid { grid-template-columns: 1fr; }
 }

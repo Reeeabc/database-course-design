@@ -12,7 +12,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.sessions import SessionMiddleware
 
-from .api_common import InputModel, http_database_error, validate_merged_input
+from .api_common import (
+    InputModel,
+    http_database_error,
+    validate_email_address,
+    validate_merged_input,
+)
 from .auth import Admin, USER_CONTEXT_SELECT, User, serialize_user
 from .config import (
     SESSION_MAX_AGE_SECONDS,
@@ -25,6 +30,8 @@ from .security import MAX_PASSWORD_LENGTH, hash_password, verify_password
 
 
 ResearcherTitle = Literal["教授", "副教授", "讲师", "助教", "研究员", "副研究员"]
+RESEARCHER_MIN_PASSWORD_LENGTH = 8
+ADMIN_MIN_PASSWORD_LENGTH = 12
 _USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
 _REGISTER_WINDOW_SECONDS = 60.0
 _REGISTER_MAX_ATTEMPTS = 15
@@ -65,6 +72,11 @@ class ResearcherUpdateInput(InputModel):
     phone: str = Field(default="", max_length=30)
     joined_at: date | None = None
 
+    @field_validator("email")
+    @classmethod
+    def validate_email_format(cls, value: str) -> str:
+        return validate_email_address(value)
+
 
 class ResearcherPatch(InputModel):
     name: str | None = Field(default=None, max_length=30)
@@ -85,7 +97,12 @@ class LoginInput(InputModel):
 class RegisterInput(InputModel):
     username: str = Field(min_length=3, max_length=50)
     password: Annotated[
-        str, StringConstraints(strip_whitespace=False, min_length=8, max_length=MAX_PASSWORD_LENGTH)
+        str,
+        StringConstraints(
+            strip_whitespace=False,
+            min_length=RESEARCHER_MIN_PASSWORD_LENGTH,
+            max_length=MAX_PASSWORD_LENGTH,
+        ),
     ]
     name: str = Field(min_length=1, max_length=30)
     department_id: int = Field(gt=0)
@@ -103,9 +120,31 @@ class RegisterInput(InputModel):
     @field_validator("email")
     @classmethod
     def validate_email_format(cls, value: str) -> str:
-        if value and ("@" not in value or "." not in value.split("@", 1)[-1]):
-            raise ValueError("请输入有效的电子邮箱地址")
-        return value
+        return validate_email_address(value)
+
+
+class ChangePasswordInput(InputModel):
+    current_password: Annotated[
+        str, StringConstraints(strip_whitespace=False, min_length=1, max_length=MAX_PASSWORD_LENGTH)
+    ]
+    new_password: Annotated[
+        str, StringConstraints(strip_whitespace=False, min_length=1, max_length=MAX_PASSWORD_LENGTH)
+    ]
+
+
+class ProfileUpdateInput(InputModel):
+    email: str = Field(default="", max_length=254)
+    phone: str = Field(default="", max_length=30)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email_format(cls, value: str) -> str:
+        return validate_email_address(value)
+
+
+class ProfilePatch(InputModel):
+    email: str | None = Field(default=None, max_length=254)
+    phone: str | None = Field(default=None, max_length=30)
 
 
 def _enforce_register_rate_limit(client_key: str) -> None:
@@ -199,7 +238,14 @@ def register(request: Request, payload: RegisterInput):
 
     request.session.clear()
     request.session.update({"user_id": row["user_id"]})
-    return serialize_user(row)
+    return serialize_user(
+        {
+            **dict(row),
+            "title": payload.title,
+            "email": payload.email,
+            "phone": payload.phone,
+        }
+    )
 
 
 @app.post("/api/auth/login")
@@ -228,6 +274,87 @@ def login(request: Request, payload: LoginInput):
 @app.get("/api/auth/me")
 def me(user: User):
     return serialize_user(user)
+
+
+@app.post("/api/auth/change-password")
+def change_password(request: Request, payload: ChangePasswordInput, user: User):
+    min_length = (
+        ADMIN_MIN_PASSWORD_LENGTH
+        if user["role"] == "admin"
+        else RESEARCHER_MIN_PASSWORD_LENGTH
+    )
+    if len(payload.new_password) < min_length:
+        role_label = "管理员" if user["role"] == "admin" else ""
+        raise HTTPException(
+            status_code=422,
+            detail=f"{role_label}新密码长度需为 {min_length} 至 {MAX_PASSWORD_LENGTH} 位",
+        )
+
+    with engine.connect() as connection:
+        row = connection.execute(
+            text("SELECT password_hash, is_active FROM app_users WHERE id = :id"),
+            {"id": user["id"]},
+        ).mappings().first()
+    if not row or not row["is_active"]:
+        request.session.clear()
+        raise HTTPException(status_code=401, detail="登录状态已失效")
+    if not verify_password(payload.current_password, row["password_hash"]):
+        raise HTTPException(status_code=400, detail="当前密码不正确")
+    if payload.new_password == payload.current_password:
+        raise HTTPException(status_code=422, detail="新密码不能与当前密码相同")
+
+    new_hash = hash_password(payload.new_password)
+    try:
+        with engine.begin() as connection:
+            updated = connection.execute(
+                text("SELECT change_own_password(:user_id, :password_hash)"),
+                {"user_id": user["id"], "password_hash": new_hash},
+            ).scalar_one()
+    except IntegrityError as error:
+        raise http_database_error(error) from error
+
+    if not updated:
+        request.session.clear()
+        raise HTTPException(status_code=401, detail="登录状态已失效")
+
+    request.session.clear()
+    request.session.update({"user_id": user["id"]})
+    return {"status": "ok"}
+
+
+@app.patch("/api/auth/profile")
+def update_own_profile(payload: ProfilePatch, user: User):
+    if user["role"] != "researcher" or user.get("researcher_id") is None:
+        raise HTTPException(status_code=403, detail="仅绑定科研人员档案的账号可维护个人联系方式")
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status_code=422, detail="请至少填写一项需要修改的内容")
+    try:
+        with engine.begin() as connection:
+            current = connection.execute(
+                text("SELECT email, phone FROM researchers WHERE id = :id FOR UPDATE"),
+                {"id": user["researcher_id"]},
+            ).mappings().first()
+            if not current:
+                raise HTTPException(status_code=404, detail="未找到当前账号关联的科研人员档案")
+            values = validate_merged_input(ProfileUpdateInput, {**dict(current), **changes})
+            connection.execute(
+                text(
+                    "UPDATE researchers SET email = :email, phone = :phone, updated_at = now() "
+                    "WHERE id = :id"
+                ),
+                {**values, "id": user["researcher_id"]},
+            )
+            row = connection.execute(
+                text(USER_CONTEXT_SELECT + " WHERE u.id = :id"),
+                {"id": user["id"]},
+            ).mappings().first()
+    except IntegrityError as error:
+        raise http_database_error(error) from error
+
+    if not row:
+        raise HTTPException(status_code=401, detail="登录状态已失效")
+    return serialize_user(row)
 
 
 @app.post("/api/auth/logout")

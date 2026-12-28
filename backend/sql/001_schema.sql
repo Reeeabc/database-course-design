@@ -134,6 +134,7 @@ CREATE TABLE IF NOT EXISTS projects (
 );
 
 CREATE INDEX IF NOT EXISTS projects_department_idx ON projects(department_id);
+CREATE INDEX IF NOT EXISTS projects_leader_idx ON projects(leader_id);
 CREATE INDEX IF NOT EXISTS projects_level_idx ON projects(level);
 CREATE INDEX IF NOT EXISTS projects_name_idx ON projects(name);
 
@@ -363,5 +364,32 @@ $$;
 REVOKE ALL ON FUNCTION register_researcher_account(
     VARCHAR, VARCHAR, VARCHAR, BIGINT, VARCHAR, VARCHAR, VARCHAR
 ) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION change_own_password(
+    p_user_id BIGINT,
+    p_password_hash VARCHAR(255)
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    IF p_password_hash IS NULL OR btrim(p_password_hash) = '' THEN
+        RAISE EXCEPTION '密码摘要不能为空'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    UPDATE public.app_users
+    SET password_hash = p_password_hash,
+        updated_at = now()
+    WHERE id = p_user_id
+      AND is_active = TRUE;
+
+    RETURN FOUND;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION change_own_password(BIGINT, VARCHAR) FROM PUBLIC;
 
 COMMIT;

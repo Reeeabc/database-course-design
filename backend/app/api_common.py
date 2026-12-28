@@ -7,6 +7,18 @@ class InputModel(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
 
+def validate_email_address(value: str) -> str:
+    if not value:
+        return value
+    if any(ch.isspace() for ch in value) or value.count("@") != 1:
+        raise ValueError("请输入有效的电子邮箱地址")
+    local, domain = value.split("@", 1)
+    labels = domain.split(".")
+    if not local or len(labels) < 2 or any(not label for label in labels):
+        raise ValueError("请输入有效的电子邮箱地址")
+    return value
+
+
 def http_database_error(error: IntegrityError) -> HTTPException:
     message = str(error.orig)
     pgcode = getattr(error.orig, "pgcode", None) or getattr(error.orig, "sqlstate", None)

@@ -7,6 +7,9 @@ export type User = {
   employee_no: string | null;
   department_id: number | null;
   department_name: string | null;
+  title: string | null;
+  email: string | null;
+  phone: string | null;
 };
 export type PublicDepartment = {
   id: number;
@@ -112,6 +115,8 @@ export async function api<T>(
         const names: Record<string, string> = {
           username: "用户名",
           password: "密码",
+          current_password: "当前密码",
+          new_password: "新密码",
           name: "名称",
           title: "职称",
           email: "电子邮箱",

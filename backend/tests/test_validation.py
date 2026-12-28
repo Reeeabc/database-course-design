@@ -14,9 +14,18 @@ with patch.dict(
 ):
     from app import main as main_module
     from app import projects as projects_module
-    from app.api_common import http_database_error, validate_merged_input
-    from app.main import LoginInput, RegisterInput
+    from app.api_common import http_database_error, validate_email_address, validate_merged_input
+    from app.main import (
+        ChangePasswordInput,
+        LoginInput,
+        ProfilePatch,
+        ProfileUpdateInput,
+        RegisterInput,
+        ResearcherPatch,
+        ResearcherUpdateInput,
+    )
     from app.projects import ClosureInput, ProjectInput, ProjectPatch
+    from app.security import hash_password, verify_password
 
 
 class _FakeResult:
@@ -46,6 +55,9 @@ ADMIN_USER = {
     "employee_no": None,
     "department_id": None,
     "department_name": None,
+    "title": None,
+    "email": None,
+    "phone": None,
 }
 
 RESEARCHER_USER = {
@@ -57,6 +69,9 @@ RESEARCHER_USER = {
     "employee_no": "XXGL2026001",
     "department_id": 1,
     "department_name": "信息管理系",
+    "title": "教授",
+    "email": "lin@example.edu.cn",
+    "phone": "13800001001",
 }
 
 
@@ -382,3 +397,189 @@ class ValidationTests(TestCase):
             ClosureInput()
 
         self.assertIn("请至少填写一项结题或审计信息", str(error.exception))
+
+    def test_shared_email_validation_across_register_researcher_and_profile(self):
+        for valid_email in ("", "zhang@example.edu.cn", "a.b+tag@sub.uni.cn"):
+            self.assertEqual(validate_email_address(valid_email), valid_email)
+
+        invalid_emails = (
+            "not-an-email",
+            "@example.com",
+            "user@localhost",
+            "user@example.",
+            "user@.example.com",
+            "user@a..b.com",
+            "user name@example.com",
+            "a@b@example.com",
+        )
+        for bad_email in invalid_emails:
+            with self.assertRaises(ValidationError):
+                RegisterInput(
+                    username="valid_user",
+                    password="password123",
+                    name="张三",
+                    department_id=1,
+                    title="讲师",
+                    email=bad_email,
+                )
+            with self.assertRaises(ValidationError):
+                ResearcherUpdateInput(
+                    name="林知远",
+                    department_id=1,
+                    title="教授",
+                    email=bad_email,
+                )
+            with self.assertRaises(ValidationError):
+                ProfileUpdateInput(email=bad_email)
+
+    def test_update_researcher_rejects_invalid_email(self):
+        ctx, _ = _mock_tx([
+            _FakeResult(
+                {
+                    "name": "林知远",
+                    "department_id": 1,
+                    "title": "教授",
+                    "email": "lin@example.edu.cn",
+                    "phone": "13800001001",
+                    "joined_at": date(2021, 9, 1),
+                }
+            )
+        ])
+        with patch.object(main_module.engine, "begin", return_value=ctx):
+            with self.assertRaises(HTTPException) as error:
+                main_module.update_researcher(
+                    10, ResearcherPatch(email="invalid-email"), ADMIN_USER
+                )
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertIn("电子邮箱", json.dumps(error.exception.detail, ensure_ascii=False))
+
+    def test_change_password_preserves_whitespace_and_enforces_role_lengths(self):
+        payload = ChangePasswordInput(
+            current_password=" old pass ",
+            new_password=" new pass 1 ",
+        )
+        self.assertEqual(payload.current_password, " old pass ")
+        self.assertEqual(payload.new_password, " new pass 1 ")
+
+        request = MagicMock()
+        request.session = {"user_id": 2}
+
+        # Researcher < 8 chars -> 422
+        with self.assertRaises(HTTPException) as short_researcher:
+            main_module.change_password(
+                request,
+                ChangePasswordInput(current_password="oldpass1", new_password="1234567"),
+                RESEARCHER_USER,
+            )
+        self.assertEqual(short_researcher.exception.status_code, 422)
+
+        # Admin < 12 chars -> 422
+        with self.assertRaises(HTTPException) as short_admin:
+            main_module.change_password(
+                request,
+                ChangePasswordInput(current_password="oldpassword12", new_password="12345678901"),
+                ADMIN_USER,
+            )
+        self.assertEqual(short_admin.exception.status_code, 422)
+
+    def test_change_password_verifies_current_and_uses_security_definer_function(self):
+        current_secret = " old pass! "
+        new_secret = " new pass! "
+        current_hash = hash_password(current_secret)
+        request = MagicMock()
+        request.session = {"user_id": 2}
+
+        # Wrong current password -> 400
+        read_ctx, _ = _mock_tx([_FakeResult({"password_hash": current_hash, "is_active": True})])
+        with patch.object(main_module.engine, "connect", return_value=read_ctx):
+            with self.assertRaises(HTTPException) as wrong_err:
+                main_module.change_password(
+                    request,
+                    ChangePasswordInput(current_password="old pass!", new_password=new_secret),
+                    RESEARCHER_USER,
+                )
+        self.assertEqual(wrong_err.exception.status_code, 400)
+        self.assertEqual(wrong_err.exception.detail, "当前密码不正确")
+
+        # Same new password -> 422
+        read_ctx, _ = _mock_tx([_FakeResult({"password_hash": current_hash, "is_active": True})])
+        with patch.object(main_module.engine, "connect", return_value=read_ctx):
+            with self.assertRaises(HTTPException) as same_err:
+                main_module.change_password(
+                    request,
+                    ChangePasswordInput(current_password=current_secret, new_password=current_secret),
+                    RESEARCHER_USER,
+                )
+        self.assertEqual(same_err.exception.status_code, 422)
+
+        # Valid change calls change_own_password with untrimmed new password hash
+        read_ctx, _ = _mock_tx([_FakeResult({"password_hash": current_hash, "is_active": True})])
+        write_ctx, write_conn = _mock_tx([_FakeResult(scalar=True)])
+        with (
+            patch.object(main_module.engine, "connect", return_value=read_ctx),
+            patch.object(main_module.engine, "begin", return_value=write_ctx),
+        ):
+            result = main_module.change_password(
+                request,
+                ChangePasswordInput(current_password=current_secret, new_password=new_secret),
+                RESEARCHER_USER,
+            )
+        self.assertEqual(result, {"status": "ok"})
+        sql_arg, params = write_conn.execute.call_args.args
+        self.assertIn("change_own_password", str(sql_arg))
+        self.assertEqual(params["user_id"], RESEARCHER_USER["id"])
+        self.assertTrue(verify_password(new_secret, params["password_hash"]))
+        self.assertFalse(verify_password(new_secret.strip(), params["password_hash"]))
+        self.assertEqual(request.session, {"user_id": RESEARCHER_USER["id"]})
+
+    def test_update_own_profile_permissions_and_validation(self):
+        # Admin forbidden
+        with self.assertRaises(HTTPException) as admin_err:
+            main_module.update_own_profile(ProfilePatch(phone="13900001111"), ADMIN_USER)
+        self.assertEqual(admin_err.exception.status_code, 403)
+
+        # Extra fields rejected (cannot alter name, employee_no, department_id, title)
+        for forbidden_field in (
+            {"name": "篡改姓名"},
+            {"employee_no": "HACK001"},
+            {"department_id": 2},
+            {"title": "教授"},
+            {"researcher_id": 99},
+        ):
+            with self.assertRaises(ValidationError):
+                ProfilePatch.model_validate(forbidden_field)
+
+        # Empty patch -> 422
+        with self.assertRaises(HTTPException) as empty_err:
+            main_module.update_own_profile(ProfilePatch(), RESEARCHER_USER)
+        self.assertEqual(empty_err.exception.status_code, 422)
+
+        # Invalid email -> 422
+        ctx, _ = _mock_tx([_FakeResult({"email": "lin@example.edu.cn", "phone": "13800001001"})])
+        with patch.object(main_module.engine, "begin", return_value=ctx):
+            with self.assertRaises(HTTPException) as bad_email_err:
+                main_module.update_own_profile(ProfilePatch(email="bad@"), RESEARCHER_USER)
+        self.assertEqual(bad_email_err.exception.status_code, 422)
+
+        # Valid update returns updated serialized user and only touches own researcher_id
+        updated_row = {
+            **RESEARCHER_USER,
+            "email": "lin.new@example.edu.cn",
+            "phone": "13912345678",
+        }
+        ctx, conn = _mock_tx([
+            _FakeResult({"email": "lin@example.edu.cn", "phone": "13800001001"}),
+            _FakeResult(),
+            _FakeResult(updated_row),
+        ])
+        with patch.object(main_module.engine, "begin", return_value=ctx):
+            result = main_module.update_own_profile(
+                ProfilePatch(email=" lin.new@example.edu.cn ", phone=" 13912345678 "),
+                RESEARCHER_USER,
+            )
+        self.assertEqual(result["email"], "lin.new@example.edu.cn")
+        self.assertEqual(result["phone"], "13912345678")
+        self.assertEqual(result["employee_no"], "XXGL2026001")
+        update_sql, update_params = conn.execute.call_args_list[1].args
+        self.assertIn("UPDATE researchers SET email = :email, phone = :phone", str(update_sql))
+        self.assertEqual(update_params["id"], RESEARCHER_USER["researcher_id"])

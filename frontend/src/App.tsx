@@ -35,9 +35,10 @@ function AppLoading() {
   );
 }
 
-function SignedInWorkspace({ screen, user, logout, notify }: {
+function SignedInWorkspace({ screen, user, onUserUpdate, logout, notify }: {
   screen: Screen;
   user: User;
+  onUserUpdate: (user: User) => void;
   logout: () => void;
   notify: (message: string, tone?: ToastTone) => void;
 }) {
@@ -62,6 +63,7 @@ function SignedInWorkspace({ screen, user, logout, notify }: {
       <Workspace
         screen={screen}
         user={user}
+        onUserUpdate={onUserUpdate}
         logout={logout}
         notify={notify}
         statistics={statistics}
@@ -476,7 +478,13 @@ export default function App() {
       )}
       {user ? (
         screen ? (
-          <SignedInWorkspace screen={screen} user={user} logout={logout} notify={notify} />
+          <SignedInWorkspace
+            screen={screen}
+            user={user}
+            onUserUpdate={setUser}
+            logout={logout}
+            notify={notify}
+          />
         ) : (
           <Navigate to={screenPaths.overview} replace />
         )
