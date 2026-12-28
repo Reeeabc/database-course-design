@@ -41,7 +41,7 @@ def main() -> None:
     database_url = os.getenv("ACCOUNT_DATABASE_URL", os.getenv("DATABASE_URL", "")).strip()
     if not database_url:
         parser.error("set ACCOUNT_DATABASE_URL to a database-owner connection before managing accounts")
-    engine = create_engine(database_url, pool_pre_ping=True)
+    engine = create_engine(database_url, pool_pre_ping=True, hide_parameters=True)
     with engine.begin() as connection:
         researcher_id = None
         if employee_no is not None:

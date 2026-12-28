@@ -91,12 +91,14 @@ function AuthGate({ onLogin, notify }: {
     [busy, setBusy] = useState(false);
 
   const [departments, setDepartments] = useState<PublicDepartment[]>([]);
-  const [deptLoading, setDeptLoading] = useState(false);
-  const [deptError, setDeptError] = useState("");
+  const [inviteRequired, setInviteRequired] = useState(false);
+  const [registrationLoading, setRegistrationLoading] = useState(true);
+  const [registrationError, setRegistrationError] = useState("");
   const [reg, setReg] = useState({
     username: "",
     password: "",
     confirmPassword: "",
+    invite_code: "",
     name: "",
     department_id: "",
     title: "讲师" as ResearcherTitle,
@@ -107,24 +109,29 @@ function AuthGate({ onLogin, notify }: {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (mode !== "register" || departments.length > 0) return;
+    if (mode !== "register") return;
     let current = true;
-    setDeptLoading(true);
-    setDeptError("");
-    api<PublicDepartment[]>("/auth/departments")
-      .then((list) => {
-        if (current) setDepartments(list);
+    setRegistrationLoading(true);
+    setRegistrationError("");
+    Promise.all([
+      api<PublicDepartment[]>("/auth/departments"),
+      api<{ invite_required: boolean }>("/auth/registration-config"),
+    ])
+      .then(([list, config]) => {
+        if (!current) return;
+        setDepartments(list);
+        setInviteRequired(config.invite_required);
       })
       .catch((e) => {
-        if (current) setDeptError(messageOf(e));
+        if (current) setRegistrationError(messageOf(e));
       })
       .finally(() => {
-        if (current) setDeptLoading(false);
+        if (current) setRegistrationLoading(false);
       });
     return () => {
       current = false;
     };
-  }, [mode, departments.length]);
+  }, [mode]);
 
   const selectedDept = departments.find((item) => String(item.id) === reg.department_id);
   const previewYear = new Intl.DateTimeFormat("en-CA", {
@@ -152,7 +159,7 @@ function AuthGate({ onLogin, notify }: {
 
   async function submitRegister(event: FormEvent) {
     event.preventDefault();
-    if (deptLoading || deptError) return;
+    if (registrationLoading || registrationError) return;
     if (reg.password.length < 8) {
       setError("密码长度至少为 8 位");
       return;
@@ -171,6 +178,7 @@ function AuthGate({ onLogin, notify }: {
       const created = await api<User>(
         "/auth/register",
         send("POST", {
+          ...(inviteRequired ? { invite_code: reg.invite_code } : {}),
           username: reg.username,
           password: reg.password,
           name: reg.name,
@@ -283,6 +291,9 @@ function AuthGate({ onLogin, notify }: {
               options={authModeOptions}
               value={mode}
               onChange={(next) => {
+                if (next === mode) return;
+                if (next === "register") setRegistrationLoading(true);
+                else setReg((prev) => ({ ...prev, invite_code: "" }));
                 setMode(next);
                 setError("");
               }}
@@ -346,9 +357,9 @@ function AuthGate({ onLogin, notify }: {
                     required
                     value={reg.department_id}
                     onChange={(e) => setReg((prev) => ({ ...prev, department_id: e.target.value }))}
-                    disabled={deptLoading}
+                    disabled={registrationLoading}
                   >
-                    <option value="">{deptLoading ? "正在加载部门…" : "请选择所属部门"}</option>
+                    <option value="">{registrationLoading ? "正在加载部门…" : "请选择所属部门"}</option>
                     {departments.map((dept) => (
                       <option key={dept.id} value={dept.id}>
                         {dept.name}（{dept.code}）
@@ -361,7 +372,8 @@ function AuthGate({ onLogin, notify }: {
                     {employeeNoPreview}
                   </div>
                 </Field>
-                <Field label="登录用户名" required wide hint="3–50 位，支持字母、数字、下划线、短横线和点号">
+                <Field label="登录用户名" required wide={!inviteRequired}
+                  hint={inviteRequired ? "3–50 位，支持字母、数字及 _ - ." : "3–50 位，支持字母、数字、下划线、短横线和点号"}>
                   <Input
                     required
                     minLength={3}
@@ -372,6 +384,19 @@ function AuthGate({ onLogin, notify }: {
                     placeholder="如：zhangsan"
                   />
                 </Field>
+                {inviteRequired && (
+                  <Field label="注册邀请码" required>
+                    <Input
+                      type="password"
+                      required
+                      maxLength={128}
+                      autoComplete="off"
+                      placeholder="请输入管理员提供的邀请码"
+                      value={reg.invite_code}
+                      onChange={(e) => setReg((prev) => ({ ...prev, invite_code: e.target.value }))}
+                    />
+                  </Field>
+                )}
                 <Field label="登录密码" required hint="至少 8 位">
                   <Input
                     type="password"
@@ -412,13 +437,13 @@ function AuthGate({ onLogin, notify }: {
                   />
                 </Field>
               </div>
-              {deptError && (
+              {registrationError && (
                 <ErrorNotice>
-                  部门列表加载失败：{deptError}
+                  注册信息加载失败，请切换到登录后重试。{registrationError}
                 </ErrorNotice>
               )}
               {error && <ErrorNotice>{error}</ErrorNotice>}
-              <Button disabled={busy || deptLoading || Boolean(deptError)} className="login-submit">
+              <Button disabled={busy || registrationLoading || Boolean(registrationError)} className="login-submit">
                 {busy ? "正在提交注册…" : "注册并生成工号"}
               </Button>
             </form>

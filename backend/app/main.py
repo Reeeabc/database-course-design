@@ -1,16 +1,17 @@
 import asyncio
-from collections import deque
 from contextlib import asynccontextmanager
 from datetime import date
+from hmac import compare_digest
 import json
 import os
 import re
-import threading
-import time
+import secrets
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import Field, StringConstraints, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -23,8 +24,11 @@ from .api_common import (
     validate_merged_input,
 )
 from .auth import Admin, USER_CONTEXT_SELECT, User, serialize_user
+from .auth_limits import IpLimit, LoginGuard
 from .config import (
     DATABASE_URL,
+    MAX_RESEARCHER_ACCOUNTS,
+    REGISTER_INVITE_CODE,
     SESSION_MAX_AGE_SECONDS,
     SESSION_SECRET,
     SESSION_SECURE,
@@ -39,10 +43,11 @@ ResearcherTitle = Literal["教授", "副教授", "讲师", "助教", "研究员"
 RESEARCHER_MIN_PASSWORD_LENGTH = 8
 ADMIN_MIN_PASSWORD_LENGTH = 12
 _USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
-_REGISTER_WINDOW_SECONDS = 60.0
-_REGISTER_MAX_ATTEMPTS = 15
-_register_attempts: dict[str, deque[float]] = {}
-_register_lock = threading.Lock()
+_login_limit = IpLimit(30)
+_register_limit = IpLimit(15)
+_login_guard = LoginGuard()
+# Keep password verification work comparable for unknown and existing usernames.
+_dummy_hash = hash_password(secrets.token_hex(32))
 
 
 realtime_broker = RealtimeBroker(DATABASE_URL)
@@ -113,6 +118,7 @@ class LoginInput(InputModel):
 
 
 class RegisterInput(InputModel):
+    invite_code: str = Field(default="", max_length=128, repr=False)
     username: str = Field(min_length=3, max_length=50)
     password: Annotated[
         str,
@@ -165,15 +171,15 @@ class ProfilePatch(InputModel):
     phone: str | None = Field(default=None, max_length=30)
 
 
-def _enforce_register_rate_limit(client_key: str) -> None:
-    now = time.monotonic()
-    with _register_lock:
-        bucket = _register_attempts.setdefault(client_key, deque())
-        while bucket and now - bucket[0] > _REGISTER_WINDOW_SECONDS:
-            bucket.popleft()
-        if len(bucket) >= _REGISTER_MAX_ATTEMPTS:
-            raise HTTPException(status_code=429, detail="注册请求过于频繁，请稍后再试")
-        bucket.append(now)
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if not request.url.path.startswith("/api/auth/"):
+        return await request_validation_exception_handler(request, exc)
+    # FastAPI normally echoes the rejected input, including secrets in invalid bodies.
+    detail = [
+        {key: error[key] for key in ("loc", "type", "msg")} for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": detail})
 
 
 def _same_origin(request: Request) -> None:
@@ -257,13 +263,30 @@ def list_public_departments():
     return [dict(row) for row in rows]
 
 
+@app.get("/api/auth/registration-config")
+def registration_config(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return {"invite_required": bool(REGISTER_INVITE_CODE)}
+
+
 @app.post("/api/auth/register")
 def register(request: Request, payload: RegisterInput):
     client_key = request.client.host if request.client else "unknown"
-    _enforce_register_rate_limit(client_key)
+    _register_limit.check(client_key)
+    if REGISTER_INVITE_CODE and not compare_digest(
+        payload.invite_code.encode(), REGISTER_INVITE_CODE.encode()
+    ):
+        raise HTTPException(status_code=403, detail="注册邀请码无效，请向管理员确认")
     password_hash = hash_password(payload.password)
     try:
         with engine.begin() as connection:
+            # Serialize the quota check and insertion across concurrent registrations.
+            connection.execute(text("SELECT pg_advisory_xact_lock(18276, 1)"))
+            count = connection.execute(
+                text("SELECT count(*) FROM app_users WHERE role = 'researcher'")
+            ).scalar_one()
+            if count >= MAX_RESEARCHER_ACCOUNTS:
+                raise HTTPException(status_code=403, detail="注册名额已满，请联系管理员")
             row = connection.execute(
                 text(
                     """
@@ -302,21 +325,23 @@ def register(request: Request, payload: RegisterInput):
 
 @app.post("/api/auth/login")
 def login(request: Request, payload: LoginInput):
-    username = payload.username
-    password = payload.password
-    with engine.connect() as connection:
-        row = connection.execute(
-            text(USER_CONTEXT_SELECT + " WHERE u.username = :username"),
-            {"username": username.strip()},
-        ).mappings().first()
-    if (
-        not row
-        or not row["is_active"]
-        or row["role"] not in ("admin", "researcher")
-        or (row["role"] == "researcher" and row["researcher_id"] is None)
-        or not verify_password(password, row["password_hash"])
-    ):
-        raise HTTPException(status_code=401, detail="用户名或密码不正确")
+    _login_limit.check(request.client.host if request.client else "unknown")
+    username = payload.username.strip()
+    with _login_guard.attempt(username):
+        with engine.connect() as connection:
+            row = connection.execute(
+                text(USER_CONTEXT_SELECT + " WHERE u.username = :username"),
+                {"username": username},
+            ).mappings().first()
+        valid_password = verify_password(payload.password, row["password_hash"] if row else _dummy_hash)
+        if (
+            not row
+            or not row["is_active"]
+            or row["role"] not in ("admin", "researcher")
+            or (row["role"] == "researcher" and row["researcher_id"] is None)
+            or not valid_password
+        ):
+            raise HTTPException(status_code=401, detail="用户名或密码不正确")
 
     request.session.clear()
     request.session.update({"user_id": row["id"]})

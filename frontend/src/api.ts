@@ -107,7 +107,7 @@ export async function api<T>(
     },
   });
   if (!response.ok) {
-    let message = `请求失败（${response.status}）`;
+    let message = response.status === 429 ? "请求过于频繁，请稍后重试" : `请求失败（${response.status}）`;
     try {
       const data = await response.json();
       if (typeof data.detail === "string") message = data.detail;
@@ -115,6 +115,7 @@ export async function api<T>(
         const names: Record<string, string> = {
           username: "用户名",
           password: "密码",
+          invite_code: "注册邀请码",
           current_password: "当前密码",
           new_password: "新密码",
           name: "名称",

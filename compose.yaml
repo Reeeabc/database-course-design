@@ -23,6 +23,8 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      REGISTER_INVITE_CODE: ${REGISTER_INVITE_CODE:-}
+      MAX_RESEARCHER_ACCOUNTS: ${MAX_RESEARCHER_ACCOUNTS:-200}
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
       SESSION_SECURE: ${SESSION_SECURE:-true}
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN in .env}
