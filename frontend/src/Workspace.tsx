@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { Building2, ClipboardList, FlaskConical, LayoutDashboard, LogOut, Users } from "lucide-react";
+import { Building2, ClipboardList, FlaskConical, LayoutDashboard, LogOut, ShieldCheck, Users } from "lucide-react";
 import { api, type Dashboard, type Department, type Page, type Project, type Researcher, type ResearcherWithStats, type User } from "./api";
 import { DialogLoading } from "./components/ui/DialogFrame";
 import { ErrorNotice, TableSkeleton } from "./components/ui/primitives";
@@ -18,6 +18,7 @@ const Researchers = lazy(() => import("./Researchers"));
 const ProjectDetail = lazy(() => import("./ProjectDetail"));
 const ProjectForm = lazy(() => import("./ProjectForms").then((module) => ({ default: module.ProjectForm })));
 const ClosureForm = lazy(() => import("./ProjectForms").then((module) => ({ default: module.ClosureForm })));
+const AccountManagement = lazy(() => import("./AccountManagement"));
 const AccountModal = lazy(() => import("./AccountModal"));
 
 export default function Workspace({
@@ -81,7 +82,7 @@ export default function Workspace({
   const editingProject = form === "new" || form === "edit";
   const needsLookups = editingProject || searchOpen;
   const departmentList = useApiResource<Department[]>(
-    screen !== "overview" || needsLookups ? "/departments" : null,
+    (screen !== "overview" && screen !== "accounts") || needsLookups ? "/departments" : null,
     version,
   );
   const researcherOptions = useApiResource<Researcher[]>(
@@ -134,8 +135,9 @@ export default function Workspace({
       { value: "projects", label: "项目台账", icon: <ClipboardList size={15} strokeWidth={1.85} aria-hidden="true" /> },
       { value: "departments", label: "部门管理", icon: <Building2 size={15} strokeWidth={1.85} aria-hidden="true" /> },
       { value: "researchers", label: "科研人员", icon: <Users size={15} strokeWidth={1.85} aria-hidden="true" /> },
+      ...(admin ? [{ value: "accounts" as const, label: "账号管理", icon: <ShieldCheck size={15} strokeWidth={1.85} aria-hidden="true" /> }] : []),
     ],
-    [],
+    [admin],
   );
   const mobileNavItems: { value: Screen; label: string; icon: typeof LayoutDashboard }[] = [
     { value: "overview", label: "总览", icon: LayoutDashboard },
@@ -143,8 +145,9 @@ export default function Workspace({
     { value: "departments", label: "部门", icon: Building2 },
     { value: "researchers", label: "人员", icon: Users },
   ];
+  if (admin) mobileNavItems.push({ value: "accounts", label: "账号", icon: ShieldCheck });
   return (
-    <div className="app-shell">
+    <div className={admin ? "app-shell admin-workspace" : "app-shell"}>
       <div className={`floating-nav-wrap ${scrolled ? "topbar-scrolled" : ""}`}>
         <header className="floating-nav">
           <Link
@@ -268,6 +271,9 @@ export default function Workspace({
                   notify={notify}
                   onViewDepartmentProjects={openDepartment}
                 />
+              )}
+              {screen === "accounts" && admin && (
+                <AccountManagement version={version} notify={notify} />
               )}
               {screen === "researchers" && (
                 <Researchers

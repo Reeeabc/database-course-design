@@ -2208,3 +2208,16 @@ a:hover { text-decoration: underline; }
   .detail-highlight { padding-inline: 9px; }
   .account-meta-grid { grid-template-columns: 1fr; }
 }
+
+.admin-workspace .mobile-dock { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (min-width: 1240px) {
+  .admin-workspace .floating-nav { grid-template-columns: 1fr auto minmax(max-content, 1fr); }
+}
+@media (min-width: 960px) and (max-width: 1239px) {
+  .admin-workspace .project-search-trigger { width: 36px; justify-content: center; padding: 0; }
+  .admin-workspace .project-search-trigger :is(span, kbd) { display: none; }
+  .admin-workspace .nav-user-info { max-width: 100px; }
+}
+@media (min-width: 960px) and (max-width: 1023px) {
+  .admin-workspace .nav-user-info { display: none; }
+}

@@ -1,0 +1,32 @@
+.invite-state, .invite-updated { color: var(--muted); font-size: 12.5px; }
+.invite-state { margin-right: 4px; }
+.account-directory :is(td, th).account-login { white-space: normal; overflow-wrap: anywhere; max-width: 230px; }
+.account-directory .ledger-search { width: min(100%, 320px); }
+.account-directory .table-actions button { color: var(--brand-hover); }
+@media (max-width: 767px) {
+  .invite-state { display: none; }
+  .account-directory .ledger-search { width: 100%; }
+  .account-directory .segmented { max-width: 100%; overflow-x: auto; }
+  .account-directory .table-scroll table { display: block; min-width: 0; }
+  .account-directory thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  .account-directory tbody { display: block; }
+  .account-directory tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 8px;
+    border-top: 1px solid var(--line);
+    padding: 14px 16px;
+  }
+  .account-directory .table-scroll tr td:nth-child(n) {
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    box-shadow: none;
+  }
+  .account-directory td:nth-child(5) { grid-area: 1 / 2; justify-self: end; }
+  .account-directory td:last-child { grid-area: 2 / 2 / 5; align-self: end; }
+  .account-directory td:is(:nth-child(3), :nth-child(4)) { font-size: 12px; color: var(--muted); }
+  .account-directory .account-login::before { content: "用户名　"; color: var(--muted); font-size: 12px; }
+}

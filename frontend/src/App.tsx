@@ -190,6 +190,9 @@ function AuthGate({ onLogin, notify }: {
       );
       setRegisteredUser(created);
     } catch (e) {
+      if (e instanceof ApiError && e.status === 403 && e.message.includes("邀请码")) {
+        setInviteRequired(true);
+      }
       setError(messageOf(e));
     } finally {
       setBusy(false);
@@ -490,7 +493,8 @@ export default function App() {
       setUser(null);
       notify("已安全退出登录", "info");
     } catch (e) {
-      setError(messageOf(e));
+      if (e instanceof ApiError && e.status === 401) setUser(null);
+      else setError(messageOf(e));
     }
   }
   if (loading) return <AppLoading />;
@@ -507,7 +511,7 @@ export default function App() {
         </div>
       )}
       {user ? (
-        screen ? (
+        screen && (screen !== "accounts" || user.role === "admin") ? (
           <SignedInWorkspace
             screen={screen}
             user={user}

@@ -242,7 +242,7 @@ export default function AccountModal({
                       <strong>{user.username}</strong>
                       <span className="account-role-pill">系统管理员</span>
                     </div>
-                    <small>管理员账号可通过此处修改登录密码，其他账号管理由命令行工具维护</small>
+                    <small>在此修改本人的登录密码。科研人员账号和注册邀请码请前往「账号管理」。</small>
                   </div>
                 </div>
               </div>
