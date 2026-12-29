@@ -22,11 +22,12 @@ psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f
 
 ## 已有数据库升级
 
-当前建表脚本已包含以下变更。旧库先核对已应用的版本，用 `pg_dump` 备份并验证恢复，确认回滚方式后按顺序补齐缺失的迁移。自动部署不会执行这些脚本。
+新库的建表和演示数据脚本已包含以下变更。旧库先核对已应用的版本，用 `pg_dump` 备份并验证恢复，确认回滚方式后按顺序补齐缺失的迁移。自动部署不会执行这些脚本。
 
 - `backend/sql/004_user_system_and_audit_status.sql`：升级为“科研人员 / 管理员”双角色及四态经费审计状态。
 - `backend/sql/005_account_self_service_and_leader_idx.sql`：补充 `projects(leader_id)` 索引、新增 `change_own_password(BIGINT, VARCHAR)` 安全函数并授予 `research_app` 执行权。
 - `backend/sql/006_realtime_notify_triggers.sql`：在 `departments / researchers / projects / closures` 补齐语句级 `AFTER INSERT/UPDATE/DELETE` 触发器，于事务提交时通过 `pg_notify('research_changes', ...)` 广播变更事件。
+- [007_seed_employee_numbers.sql](sql/007_seed_employee_numbers.sql) 仅适用于导入过旧演示数据的库。按原部门代码、入职年份和部门当年三位流水修正 6 人的工号。旧工号、姓名、部门代码和入职日期须同时匹配，已修改的档案请单独核对。保留返回的人员 ID 和新旧工号以便回退。项目负责人、登录用户名和账号绑定保持不变。
 
 ## 配置与启动
 
@@ -64,13 +65,22 @@ set +a
 
 ## 管理员和科研人员账号
 
-系统管理员账号不可通过页面注册，仅由数据库所有者通过 `app.accounts` 命令行发放；科研人员统一通过未登录页面调用 `POST /api/auth/register` 自助注册（密码长度 8 至 512 位），也可在需要为既有工号补建或重置账号时使用命令行绑定 `--employee-no`。
+系统管理员账号由数据库所有者通过 `app.accounts` 命令行发放。科研人员自助注册会新建档案并分配新工号（密码长度 8 至 512 位）。演示数据只创建人员档案，给已有工号开通登录权限需使用命令行绑定 `--employee-no`。
+
+在数据库管理会话中可用以下查询核对绑定。用户名为空表示尚未开通账号。已登录的科研人员也可以点击右上角头像，在个人中心查看登录用户名。
+
+```sql
+SELECT r.name, r.employee_no, u.username, u.is_active
+FROM researchers AS r
+LEFT JOIN app_users AS u ON u.researcher_id = r.id
+ORDER BY r.employee_no;
+```
 
 激活虚拟环境后从 `backend/` 目录运行下列命令（`ACCOUNT_DATABASE_URL` 需为数据库所有者连接；未启用 `--password-stdin` 时隐藏输入密码，不写入命令参数）：
 
 ```sh
 python -m app.accounts upsert admin --role admin
-python -m app.accounts upsert r2021001 --role researcher --employee-no R2021001
+python -m app.accounts upsert linzhiyuan --role researcher --employee-no XXGL2021001
 ```
 
 **先核对用户名和工号。** `upsert` 对同名账号会重设密码、更新角色和人员绑定，并重新启用账号。仅在专用管理会话中设置数据库所有者连接，示例见[首次登录](../README.md#4-首次登录)。

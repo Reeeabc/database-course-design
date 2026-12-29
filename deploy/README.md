@@ -90,6 +90,22 @@ curl -fsS "https://$domain/api/auth/registration-config"
 
 **验收**：确认原网站仍能正常访问。新站验证首页、直接刷新 `/projects`、管理员登录、错误邀请码被拒、科研人员注册、退出和双端同步。浏览器网络面板应看到 `/api/events` 立即返回连接事件，在空闲时约每 25 秒收到心跳。检查 API 日志中的客户端地址是否与 Nginx 一致。Nginx 对登录、注册分别按 IP 限制至每分钟 30 和 10 次，允许短时突发，超限返回 429。观察 `docker stats --no-stream` 与系统内存余量。
 
+### 修改登录密码和注册邀请码
+
+管理员登录后点击右上角头像，在「账号设置」填写当前密码和两次新密码，点击「更新密码」。新密码为 12 至 512 个字符。系统只保存密码哈希，无法查看原密码。忘记密码时可在服务器管理会话中使用第 2 节的 `account-admin` 命令重置，先核对用户名、角色和[人员绑定](../backend/README.md#管理员和科研人员账号)。
+
+共享邀请码由服务器配置。用密码管理器生成一串随机字母和数字（建议 32 位，最多 128 位）。在服务器的私密管理终端中编辑现有 `.env.nginx`，只替换 `REGISTER_INVITE_CODE=` 后的值，保留文件权限 0600。保存后只重建 API，期间连接会短暂中断。
+
+```bash
+cd /opt/research-projects
+dc=(docker compose --env-file .env.nginx -f compose.nginx.yaml)
+"${dc[@]}" config --quiet &&
+  "${dc[@]}" up -d --no-deps --no-build --force-recreate --wait api &&
+  curl -fsS http://127.0.0.1:18001/api/auth/registration-config
+```
+
+`invite_required=true` 表示注册仍需邀请码。新码生效后旧码失效，已有账号的登录密码不变。请单独安全分发新码。
+
 ## 4. 备份、恢复和版本回退
 
 在首次上线后运行一次备份并验证恢复，再安装每天服务器时间 03:15 运行的 cron 任务。确认 cron 服务已运行，脚本和目录归 root 所有。默认项目名和目录与上文一致。
