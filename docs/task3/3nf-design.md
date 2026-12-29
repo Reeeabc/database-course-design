@@ -4,7 +4,23 @@
 
 指导书第 72 张表为“科研项目基本情况表”（ResearchProjects_Info）。原表同时保存部门名称、负责人信息、项目基本信息和结题评价。本设计将部门与人员档案独立维护，将项目基本信息和结题记录分开存储，并以主键、外键保持关联。
 
-本说明按最终实现中的 9 张表撰写：`departments`、`researchers`、`researcher_no_counters`、`project_no_counters`、`projects`、`closures`、`audit_history`、`app_users` 及 `registration_settings`（其中 `project_no_counters` 和 `registration_settings` 无外键依赖，E-R 图中仅绘出存在外键关联的 7 个实体）。实现 DDL（[001_schema.sql](../../backend/sql/001_schema.sql)）是字段名和约束的最终依据。可用的报告截图请另存到 evidence/，不要用示意图冒充实际运行证据。
+## 数据库结构
+
+[建表脚本](../../backend/sql/001_schema.sql)定义了 9 张表。[E-R 图](research-projects-erd.svg)上方展示 7 张表之间的外键关系，下方单列 2 张无外键的表。按用途划分，核心业务占 5 张，账号与注册占 2 张，自动编号占 2 张。
+
+| 表名 | 主键 | 外键及用途 |
+| --- | --- | --- |
+| `departments` 部门 | `id` | 部门代码和名称分别唯一，保存办公地点和简介 |
+| `researchers` 科研人员 | `id` | `department_id` 引用部门，工号唯一，调换部门时保持不变 |
+| `projects` 科研项目 | `project_no` | `department_id` 引用项目归属部门，`leader_id` 引用科研人员 |
+| `closures` 结题记录 | `project_no` | 主键同时引用项目，每个项目至多一条结题记录 |
+| `audit_history` 审计历史 | `id` | `project_no` 引用项目，记录每次变更前后的状态和时间 |
+| `app_users` 登录账号 | `id` | `researcher_id` 唯一引用人员档案，保存用户名、密码哈希、角色、启用状态和重置版本 |
+| `registration_settings` 注册配置 | `singleton` | 无外键，至多一行，保存邀请码哈希和修改时间 |
+| `researcher_no_counters` 工号流水 | `(department_id, reg_year)` | `department_id` 引用部门，按部门和注册年份分别计数 |
+| `project_no_counters` 项目编号流水 | `project_day` | 无外键，按上海日期计数，生成日期加四位流水的项目编号 |
+
+工号和登录用户名各自唯一。项目负责人和科研人员账号都通过人员主键关联，修正工号不会改变项目归属或登录用户名。管理员账号不绑定科研人员档案。
 
 ## 函数依赖与 3NF 推导
 
@@ -17,26 +33,16 @@
 
 如果把部门描述和负责人档案放在每条项目记录中，同一部门或人员的资料会被重复保存。部门名称或人员档案变更时需要修改多条项目记录，容易发生更新异常。拆分部门、人员关系后，项目记录只保存相应外键。结题状态与评价独立存储，允许在项目尚未结题时保留空值，同时由外键保证结题记录对应实际项目。
 
-关系模式及主键如下：
-
-| 关系 | 主键 | 外键及主要职责 |
-| --- | --- | --- |
-| departments | id | 保存部门代码、名称、办公地点和简介 |
-| researchers | id | department_id 引用 departments.id，保存科研人员档案；工号在注册时按部门自动生成且终身不变 |
-| researcher_no_counters | (department_id, reg_year) | department_id 引用 departments.id，按部门与年份并发安全生成科研人员工号流水 |
-| project_no_counters | project_day | 无外键，按上海日期并发安全生成 12 位项目编号日流水（由 `next_project_no()` 原子维护） |
-| projects | project_no | department_id 引用 departments.id；leader_id 引用 researchers.id；保存项目业务字段 |
-| closures | project_no | project_no 引用 projects.project_no；保存项目结题与四态审计状态（空/待审/通过/未通过） |
-| audit_history | id | project_no 引用 projects.project_no；保存审计状态变更记录 |
-| app_users | id | researcher_id 唯一引用 researchers.id；保存登录名、密码摘要、角色（admin/researcher）、启用状态和密码重置版本 |
-| registration_settings | singleton | 仅允许一条注册配置，保存邀请码摘要和修改时间 |
-
-各关系的主键决定该行的非键属性，避免以非键属性决定同一关系中的其他非键属性，因此全部关系均满足 3NF（且均满足 BCNF）：
+在上述业务规则下，各表的非键属性依赖于候选键。以下几处依赖关系说明了拆表的原因。
 
 - 项目归属部门与负责人所属部门是两个独立事实，由各自外键表达，不限制负责人必须来自项目归属部门；科研人员调换部门时仅更新 `researchers.department_id`，注册时按部门生成的 `employee_no` 保持不变，避免级联更新异常。
 - `researcher_no_counters` 以 `(department_id, reg_year)` 为复合主键，非主属性 `last_value` 完全函数依赖于整个复合主键，满足 2NF/3NF。
-- `app_users` 通过唯一外键 `researcher_id` 与 `researchers` 建立 `0..1 : 1` 绑定，并通过检查约束保证管理员无绑定、科研人员必绑定。
+- `app_users` 的 `id` 和 `username` 都是候选键。外键 `researcher_id` 允许为空且具有唯一约束，每份档案最多绑定一个账号。角色检查约束要求科研人员账号必须绑定档案，管理员账号必须留空。
+- `project_no_counters` 中的日期决定当天最后一个流水号。项目编号由函数分配，项目表无需引用计数表。
+- `registration_settings` 的布尔主键只能为真，因此至多保存一行。表为空时使用环境配置，管理员首次在网页设置邀请码后保存加盐哈希和修改时间。所有人共用的配置只保存一次。
 - `audit_history` 为独立事件日志表，唯一非平凡函数依赖为 `id -> (project_no, old_status, new_status, changed_at)`；将状态域扩展为四态（增加 `'未申请'`）仅改变属性取值域，不产生任何传递函数依赖，仍严格满足 3NF / BCNF。
+
+部门名称和办公地点只保存在部门表，负责人联系方式只保存在科研人员表，项目与结题属性分别由各自的项目编号决定。按上述函数依赖，非键属性对候选键没有部分依赖或传递依赖，9 张表均满足第三范式。
 
 ## 原表字段映射
 
@@ -75,13 +81,24 @@ closures 保存当前经费审计状态（`audit_status`：`NULL` 表示未申�
 在权限与结题状态流转上，系统采用「科研人员（`researcher`） + 系统管理员（`admin`）」双角色模型：
 
 - 项目新建后默认处于未申请审计（`audit_status IS NULL`，界面展示为 `—`）；仅当 `audit_status = 'pass'` 且 `actual_end_date IS NOT NULL` 时计为“已结题”。
-- 科研人员可浏览全站信息、在个人中心维护本人联系电话与电子邮箱及修改本人密码；可新建本人负责的项目、在未提交待审（`NULL`）或被驳回（`fail`）状态下编辑本人项目基本信息，并提交或重提结题申请（仅允许 `未申请 / 待审计`，`grade` 与 `evaluation` 对科研人员只读）。系统内不提供直接新增人员入口，统一通过未登录页面注册。
+- 科研人员可浏览项目、部门和人员档案，可在个人中心维护本人联系电话与电子邮箱及修改本人密码；可新建本人负责的项目、在未提交待审（`NULL`）或被驳回（`fail`）状态下编辑本人项目基本信息，并提交或重提结题申请（仅允许 `未申请 / 待审计`，`grade` 与 `evaluation` 对科研人员只读）。系统内不提供直接新增人员入口，统一通过未登录页面注册。
 - 管理员不可注册，由数据库所有者通过 `app.accounts` 命令行发放，支持在账号设置弹窗修改本人密码（12–512 位）；可编辑部门、已有科研人员及全部项目信息，并对已提交为 `待审计` 的项目审核为 `已通过` 或 `未通过`，亦可将 `已通过` 项目复核更新为 `未通过`（不可跳过待审计直接判通过）。
 
-在账号与最小权限边界上，`research_app` 不具备 `app_users` 写权限和 `researchers` 直接插入权限；未登录页面的科研人员自助注册通过 `SECURITY DEFINER` 函数 `register_researcher_account(...)` 原子调用 `next_employee_no(department_id)` 生成 `{部门代码}{YYYY}{001}` 工号，并强制以 `role = 'researcher'` 写入关联账号，杜绝越权注册管理员；个人中心自助修改密码通过 `SECURITY DEFINER` 函数 `change_own_password(p_user_id, p_password_hash)` 仅更新已启用账号的密码摘要，避免向应用角色开放 `app_users` 直接 `UPDATE` 权限。管理员通过 `reset_researcher_password` 重置所选科研人员的密码并递增会话校验版本，通过 `set_registration_invite` 设置注册邀请码摘要。应用角色只能读取注册配置并调用受限函数。系统管理员仍仅由数据库所有者运行 `app.accounts` CLI 创建。此外，在 `projects(leader_id)` 建立索引 `projects_leader_idx`，支撑“仅看我的项目”筛选及科研人员按负责人统计查询。
+### 账号管理与最小权限
+
+常规 API 使用 `research_app`。该角色不能直接写入账号表和注册配置表，也不能直接插入科研人员档案。以下操作通过 `SECURITY DEFINER` 函数完成。
+
+| 操作 | 数据库函数 | 约束与结果 |
+| --- | --- | --- |
+| 科研人员注册 | `register_researcher_account` | 调用 `next_employee_no`，在同一事务内生成工号、建立档案和科研人员账号 |
+| 自助改密 | `change_own_password` | API 验证当前密码后，用当前会话的账号 ID 更新密码哈希 |
+| 管理员重置密码 | `reset_researcher_password` | 仅限人员绑定匹配且已启用的科研人员账号。递增 `reset_version`，旧会话下次请求时失效 |
+| 管理员更换邀请码 | `set_registration_invite` | 与注册共用事务级咨询锁，避免使用已失效的邀请码完成注册 |
+
+管理员重置他人密码、修改邀请码时，系统会校验角色和管理员当前密码。密码和网页设置的邀请码均使用带随机盐的 scrypt 哈希，管理页不提供明文查询。详见[账号管理接口](../../backend/README.md#网页账号管理)。
 
 ## E-R 模型与报告截图
 
-可直接在报告中插入 [E-R 图](research-projects-erd.svg)，也可编辑 [Mermaid 源文件](research-projects-erd.mmd) 并从 Mermaid CLI 或支持 Mermaid 的编辑器重新生成图形。
+报告可使用[排版后的 SVG 图](research-projects-erd.svg)。[Mermaid 版本](research-projects-erd.mmd)包含相同的表、字段和关联，可单独编辑，布局由渲染器决定。
 
 本机实测结果、SQL 验证语句和界面截图见[运行验收记录](verification.md)。

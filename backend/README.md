@@ -18,7 +18,9 @@ psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f
 psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f backend/sql/003_app_grants.sql
 ```
 
-`003_app_grants.sql` 假定登录角色 `research_app` 已经创建。该角色可读写部门、项目和结题表，对科研人员表仅保留查询与更新权限（不允许直接插入），可读取审计历史和账号表，并可调用 `next_project_no()`、`register_researcher_account(...)` 与 `change_own_password(BIGINT, VARCHAR)` 安全函数。科研人员自助注册经 `SECURITY DEFINER` 函数原子按部门生成 `{部门代码}{YYYY}{001}` 工号并固定写入 `role = 'researcher'`；自助修改密码经 `change_own_password(...)` 仅更新自身密码摘要，不向应用开放 `app_users` 写权限；管理员账号仅通过数据库所有者连接维护。项目编号由数据库函数按上海日期加四位日流水原子生成。
+[授权脚本](sql/003_app_grants.sql)要求预先创建 `research_app` 角色。该角色可读写部门、项目和结题记录，对科研人员表只有查询和更新权限。审计历史、登录账号和注册配置三张表只允许直接查询。
+
+项目编号由 `next_project_no()` 按上海日期和四位日流水生成。科研人员注册、本人改密、管理员重置科研人员密码和修改注册邀请码均通过[受限数据库函数](../docs/task3/3nf-design.md#账号管理与最小权限)写入。新建管理员仍需使用数据库所有者连接。
 
 ## 已有数据库升级
 
@@ -90,7 +92,7 @@ python -m app.accounts upsert linzhiyuan --role researcher --employee-no XXGL202
 
 ## 网页账号管理
 
-管理员在「账号管理」中按姓名、用户名、工号、部门或状态查找人员。重置密码和修改邀请码均需输入管理员当前密码，每个管理员每分钟最多确认 15 次。应用角色对 `app_users` 和 `registration_settings` 均无直接写权限。管理函数分别核对管理员身份和操作目标。
+管理员在桌面端点击「账号管理」，手机端点击底部「账号」，进入 `/accounts`。可按姓名、用户名、工号或部门搜索，也可筛选「已启用」「已停用」「未开通」。未开通表示档案尚未绑定账号，需使用[账号工具](#管理员和科研人员账号)绑定已有工号。重置密码和修改邀请码均需输入管理员当前密码，每个管理员每分钟最多确认 15 次。应用角色对 `app_users` 和 `registration_settings` 均无直接写权限。管理函数分别核对管理员身份和操作目标。
 
 - `GET /api/auth/admin/accounts` 返回科研人员及账号绑定、启用状态、是否需要邀请码和网页最后换码时间，不返回任何密码或邀请码摘要。
 - `POST /api/auth/admin/accounts/{account_id}/reset-password` 接收 `researcher_id`、`current_password` 和 `new_password`。只允许重置绑定匹配且已启用的科研人员账号，长度为 8–512 个字符。重置后增加 `reset_version`，旧会话下次请求时失效。
@@ -98,6 +100,7 @@ python -m app.accounts upsert linzhiyuan --role researcher --employee-no XXGL202
 
 ## API
 
+- [网页账号管理](#网页账号管理)包括账号列表、重置科研人员密码和修改注册邀请码。三个接口均要求管理员权限，未登录返回 `401`，科研人员访问返回 `403`。
 - 健康与注册配置包括 `GET /api/health`（执行数据库查询后返回 `{"status":"ok"}`）和 `GET /api/auth/registration-config`（只返回 `invite_required`）。
 - 登录、自助注册与个人中心：`GET /api/auth/departments`（公开最小部门列表）、`POST /api/auth/register`、`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/change-password`（管理员 12–512 位、科研人员 8–512 位，保留首尾空格）、`PATCH /api/auth/profile`（仅科研人员自维护本人 `phone` 与 `email`）、`POST /api/auth/logout`。
 - 项目：`GET /api/projects`、`GET /api/projects/{project_no}`、`POST /api/projects`、`PATCH /api/projects/{project_no}`。
@@ -115,8 +118,8 @@ python -m app.accounts upsert linzhiyuan --role researcher --employee-no XXGL202
 ### 权限与安全边界
 
 - 除健康检查、公开部门列表、注册配置与注册/登录接口外，所有业务读取及实时订阅（`GET /api/events`）均要求登录。
-- `researcher`（科研人员）可浏览全站信息、通过 `PATCH /api/auth/profile` 更新本人联系方式及通过 `POST /api/auth/change-password` 修改本人密码；可新建本人负责的项目、在未申请或未通过状态编辑本人项目基本信息，并提交/重提结题申请（仅可选 `none / pending`，不可修改 `grade / evaluation`）；不能编辑部门或其他科研人员信息。
-- `admin`（系统管理员）可通过 `POST /api/auth/change-password` 修改本人密码（12–512 位），不可调用 `PATCH /api/auth/profile`（返回 `403`）；可维护部门、既有科研人员与全部项目，并按“必须先经待审计”规则执行 `pending -> pass / fail` 与 `pass -> fail` 审核。
+- `researcher`（科研人员）可查看项目、部门及科研人员档案，通过 `PATCH /api/auth/profile` 更新本人联系方式及通过 `POST /api/auth/change-password` 修改本人密码；可新建本人负责的项目、在未申请或未通过状态编辑本人项目基本信息，并提交/重提结题申请（仅可选 `none / pending`，不可修改 `grade / evaluation`）；不能编辑部门或其他科研人员信息。
+- `admin`（系统管理员）可通过 `POST /api/auth/change-password` 修改本人密码（12–512 位），不可调用 `PATCH /api/auth/profile`（返回 `403`）；可管理科研人员账号和注册邀请码，维护部门、既有科研人员与全部项目，并按“必须先经待审计”规则执行 `pending -> pass / fail` 与 `pass -> fail` 审核。
 - 注册（`POST /api/auth/register`）、管理员编辑人员（`PATCH /api/researchers/{id}`）与科研人员更新个人档案（`PATCH /api/auth/profile`）共享统一的邮箱格式校验规则。
 - 浏览器写入请求均受 `APP_ORIGIN` 同源校验保护，会话 Cookie 使用 `HttpOnly` 和 `SameSite=Lax`。
 

@@ -96,7 +96,7 @@ curl -fsS "https://$domain/api/auth/registration-config"
 
 管理员登录后进入「账号管理」，在人员所在行点击「重置密码」，输入管理员当前密码并两次输入新密码。重置后该科研人员需要重新登录。请将新密码单独交给本人。
 
-点击「修改邀请码」，输入管理员当前密码并两次输入新码。建议使用密码管理器生成并保存随机码。保存后立即生效，无需重建容器。网页不显示当前码，遗失后可再次更换。服务器 `.env.nginx` 里的 `REGISTER_INVITE_CODE` 仅提供初始值，首次网页设置后以数据库为准。公网编排仍要求保留非空初始配置。
+在「账号管理」中点击「修改邀请码」，输入管理员当前密码并两次输入新码。新码去除首尾空白后须为 8 至 128 个字符。建议使用密码管理器生成并保存随机码。保存后立即生效，无需重建容器。网页不显示当前码，遗失后可再次更换。服务器 `.env.nginx` 里的 `REGISTER_INVITE_CODE` 仅提供初始值，首次网页设置后以数据库为准。公网编排仍要求保留非空初始配置。
 
 升级旧库时先按第 4 节备份并验证恢复，再由数据库所有者在新 API 启动前执行 [008 迁移](../backend/sql/008_account_management.sql)。自动发布不执行 SQL。回退旧版前注意[会话和邀请码兼容性](../backend/README.md#已有数据库升级)。
 
@@ -147,7 +147,7 @@ curl -fsS http://127.0.0.1:18001/api/health
 curl -fsS http://127.0.0.1:18001/api/auth/registration-config
 ```
 
-例如，第 4 次运行首次尝试对应 `releases/4-1` 和 `research-projects-api:ci-4-1`。正常发布后，运行中容器的镜像 ID 应与 `:live` 及对应 `:ci-*` 标签一致，两个接口分别返回 `status=ok`、`invite_required=true`。纯文档提交不会产生新版本。
+例如，第 5 次运行首次尝试对应 `releases/5-1` 和 `research-projects-api:ci-5-1`。正常发布后，运行中容器的镜像 ID 应与 `:live` 及对应 `:ci-*` 标签一致，两个接口分别返回 `status=ok`、`invite_required=true`。纯文档提交不会产生新版本。
 
 ### GitHub 设置
 

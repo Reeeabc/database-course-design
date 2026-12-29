@@ -2,7 +2,7 @@ erDiagram
     DEPARTMENTS ||--o{ RESEARCHERS : employs
     DEPARTMENTS ||--o{ RESEARCHER_NO_COUNTERS : numbers
     DEPARTMENTS ||--o{ PROJECTS : owns
-    RESEARCHERS ||--o| APP_USERS : binds
+    RESEARCHERS |o--o| APP_USERS : binds
     RESEARCHERS ||--o{ PROJECTS : leads
     PROJECTS ||--o| CLOSURES : closes
     PROJECTS ||--o{ AUDIT_HISTORY : records
@@ -80,4 +80,15 @@ erDiagram
         varchar old_status
         varchar new_status
         timestamptz changed_at
+    }
+
+    PROJECT_NO_COUNTERS {
+        date project_day PK
+        integer last_value
+    }
+
+    REGISTRATION_SETTINGS {
+        boolean singleton PK
+        varchar invite_hash
+        timestamptz updated_at
     }
