@@ -251,3 +251,5 @@ WHERE table_schema = 'public' AND constraint_type = 'FOREIGN KEY';
 | 构建 | 回归检查 | 后端 37 项、部署 9 项单元测试通过，TypeScript 类型检查与 Vite 生产构建 0 错误通过。 |
 | 线上 | 迁移与发布 | 备份后于临时库恢复并双次试跑 `009_account_active_toggle.sql`，再升级正式库，确认 9 表/63 字段/7 外键/4 触发器及最小权限边界不变；[Actions #6](https://github.com/Reeeabc/database-course-design/actions/runs/52453094224) 完成 `2c48404` 发布，前端版本为 `6-1`，运行中 API 镜像与 `:live` 一致且 12 份应用源码摘要匹配。 |
 | 线上 | 访问与隔离 | 新旧站点 HTTPS 首页与 SPA 路径均返回 `200`，HTTP `301` 跳转正常，健康检查返回 `ok`、注册仍需邀请码；`/api/projects`、`/api/events` 与全部 4 个管理员账号接口对匿名请求均返回 `401`；原站服务与同机其他容器运行不受影响。 |
+| 本机 | 开发库同步 | 对本机 `research_projects` 完成 `pg_dump -F c` 备份并通过 `pg_restore` 读档校验后应用 `009_account_active_toggle.sql`，核对 9 表/63 字段/7 外键/4 触发器及 `research_app` 最小权限边界不变，原有开发数据完整保留。 |
+| 精简与发布 | 仅展示已开通账号 | 随后移除冗余「未开通」状态，`GET /api/auth/admin/accounts` 仅返回已开通的科研人员账号，筛选精简为「全部 / 已启用 / 已停用」。通过后端 38 项、部署 9 项单测、隔离库端到端检查、`tsc` 与生产构建及 Chrome `1440×900` / `390×844` 复核；[Actions #7](https://github.com/Reeeabc/database-course-design/actions/runs/52456573695) 完成 `3ed5d78` 发布，线上前端版本为 `7-1`，API 镜像、源码摘要、健康检查及匿名 `401` 保护全部通过。 |
