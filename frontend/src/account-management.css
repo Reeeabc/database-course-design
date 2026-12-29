@@ -2,7 +2,61 @@
 .invite-state { margin-right: 4px; }
 .account-directory :is(td, th).account-login { white-space: normal; overflow-wrap: anywhere; max-width: 230px; }
 .account-directory .ledger-search { width: min(100%, 320px); }
-.account-directory .table-actions button { color: var(--brand-hover); }
+.account-directory .table-scroll:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: var(--radius-md); }
+.account-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.account-directory .account-action-reset { color: var(--brand-hover); }
+.account-directory .account-action-disable {
+  color: #be123c;
+  border-color: rgba(225, 29, 72, 0.28);
+}
+.account-directory .account-action-disable:hover:not(:disabled) {
+  background: #fff1f2;
+  border-color: rgba(225, 29, 72, 0.45);
+  color: #9f1239;
+}
+.account-directory .account-action-enable {
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.34);
+}
+.account-directory .account-action-enable:hover:not(:disabled) {
+  background: #ecfdf5;
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #065f46;
+}
+.account-status-notice {
+  margin: 0;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.account-status-notice-disable {
+  color: #9f1239;
+  background: #fff1f2;
+  border-color: rgba(244, 63, 94, 0.28);
+}
+.account-status-notice-enable {
+  color: #065f46;
+  background: #ecfdf5;
+  border-color: rgba(16, 185, 129, 0.3);
+}
+.button.button-danger {
+  color: #fff;
+  background: linear-gradient(180deg, #f43f5e 0%, #e11d48 100%);
+  box-shadow: 0 1px 2px rgba(159, 18, 57, 0.22), 0 6px 16px -6px rgba(225, 29, 72, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.button.button-danger:hover:not(:disabled) {
+  background: linear-gradient(180deg, #e11d48 0%, #be123c 100%);
+  box-shadow: 0 2px 6px rgba(159, 18, 57, 0.26), 0 10px 22px -8px rgba(190, 18, 60, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+.button.button-danger:active:not(:disabled) { background: #9f1239; }
 @media (max-width: 767px) {
   .invite-state { display: none; }
   .account-directory .ledger-search { width: 100%; }
@@ -25,8 +79,22 @@
     overflow-wrap: anywhere;
     box-shadow: none;
   }
+  .account-directory td:nth-child(1) { grid-area: 1 / 1; }
   .account-directory td:nth-child(5) { grid-area: 1 / 2; justify-self: end; }
-  .account-directory td:last-child { grid-area: 2 / 2 / 5; align-self: end; }
-  .account-directory td:is(:nth-child(3), :nth-child(4)) { font-size: 12px; color: var(--muted); }
+  .account-directory td:nth-child(2) { grid-area: 2 / 1 / 3 / 3; }
+  .account-directory td:nth-child(3) { grid-area: 3 / 1 / 4 / 3; font-size: 12px; color: var(--muted); }
+  .account-directory td:nth-child(4) { grid-area: 4 / 1 / 5 / 3; font-size: 12px; color: var(--muted); }
+  .account-directory .table-scroll tr td.account-actions-empty { display: none; }
+  .account-directory .table-scroll tr td:last-child:not(.account-actions-empty) {
+    grid-area: 5 / 1 / 6 / 3;
+    margin-top: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--hairline);
+  }
+  .account-directory .account-row-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
   .account-directory .account-login::before { content: "用户名　"; color: var(--muted); font-size: 12px; }
 }

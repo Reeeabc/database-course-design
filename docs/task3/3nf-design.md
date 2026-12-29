@@ -93,9 +93,10 @@ closures 保存当前经费审计状态（`audit_status`：`NULL` 表示未申�
 | 科研人员注册 | `register_researcher_account` | 调用 `next_employee_no`，在同一事务内生成工号、建立档案和科研人员账号 |
 | 自助改密 | `change_own_password` | API 验证当前密码后，用当前会话的账号 ID 更新密码哈希 |
 | 管理员重置密码 | `reset_researcher_password` | 仅限人员绑定匹配且已启用的科研人员账号。递增 `reset_version`，旧会话下次请求时失效 |
+| 管理员启停账号 | `set_researcher_account_active` | 仅限人员绑定匹配的科研人员账号且状态确实变化。切换 `is_active` 并递增 `reset_version`，保留原密码与业务数据，旧会话不随重新启用恢复 |
 | 管理员更换邀请码 | `set_registration_invite` | 与注册共用事务级咨询锁，避免使用已失效的邀请码完成注册 |
 
-管理员重置他人密码、修改邀请码时，系统会校验角色和管理员当前密码。密码和网页设置的邀请码均使用带随机盐的 scrypt 哈希，管理页不提供明文查询。详见[账号管理接口](../../backend/README.md#网页账号管理)。
+管理员重置他人密码、启停科研人员账号或修改邀请码时，系统会校验角色和管理员当前密码。密码和网页设置的邀请码均使用带随机盐的 scrypt 哈希，管理页不提供明文查询。详见[账号管理接口](../../backend/README.md#网页账号管理)。
 
 ## E-R 模型与报告截图
 

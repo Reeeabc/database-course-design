@@ -4,7 +4,7 @@ from hmac import compare_digest
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import Field, StringConstraints
+from pydantic import Field, StrictBool, StringConstraints
 from sqlalchemy import text
 
 from .api_common import InputModel
@@ -30,6 +30,11 @@ class PasswordReset(AdminConfirmation):
     new_password: Annotated[
         str, StringConstraints(strip_whitespace=False, min_length=8, max_length=MAX_PASSWORD_LENGTH)
     ] = Field(repr=False)
+
+
+class AccountStatusChange(AdminConfirmation):
+    researcher_id: int = Field(gt=0)
+    is_active: StrictBool
 
 
 class InviteChange(AdminConfirmation):
@@ -92,6 +97,24 @@ def reset_password(account_id: int, payload: PasswordReset, admin: Admin):
     if not updated:
         raise HTTPException(status_code=409, detail="账号已停用或绑定已变更，请刷新后重试")
     return {"status": "ok"}
+
+
+@router.patch("/accounts/{account_id}/status")
+def set_account_status(account_id: int, payload: AccountStatusChange, admin: Admin):
+    confirm_admin(admin["id"], payload.current_password)
+    with engine.begin() as connection:
+        updated = connection.execute(
+            text("SELECT set_researcher_account_active(:actor, :account, :researcher, :active)"),
+            {
+                "actor": admin["id"],
+                "account": account_id,
+                "researcher": payload.researcher_id,
+                "active": payload.is_active,
+            },
+        ).scalar_one()
+    if not updated:
+        raise HTTPException(status_code=409, detail="账号状态或绑定已变更，请刷新后重试")
+    return {"status": "ok", "is_active": payload.is_active}
 
 
 @router.put("/registration-invite")

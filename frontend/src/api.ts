@@ -118,6 +118,7 @@ export async function api<T>(
           invite_code: "注册邀请码",
           current_password: "当前密码",
           new_password: "新密码",
+          is_active: "账号状态",
           name: "名称",
           title: "职称",
           email: "电子邮箱",
