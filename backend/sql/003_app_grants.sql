@@ -11,3 +11,6 @@ GRANT EXECUTE ON FUNCTION register_researcher_account(
     VARCHAR, VARCHAR, VARCHAR, BIGINT, VARCHAR, VARCHAR, VARCHAR
 ) TO research_app;
 GRANT EXECUTE ON FUNCTION change_own_password(BIGINT, VARCHAR) TO research_app;
+GRANT SELECT ON registration_settings TO research_app;
+GRANT EXECUTE ON FUNCTION reset_researcher_password(BIGINT, BIGINT, BIGINT, VARCHAR) TO research_app;
+GRANT EXECUTE ON FUNCTION set_registration_invite(BIGINT, VARCHAR) TO research_app;

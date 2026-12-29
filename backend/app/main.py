@@ -1,7 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import date
-from hmac import compare_digest
 import json
 import os
 import re
@@ -17,6 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.sessions import SessionMiddleware
 
+from .account_management import invite_hash, matches_invite, router as accounts_router
 from .api_common import (
     InputModel,
     http_database_error,
@@ -266,22 +266,26 @@ def list_public_departments():
 @app.get("/api/auth/registration-config")
 def registration_config(response: Response):
     response.headers["Cache-Control"] = "no-store"
-    return {"invite_required": bool(REGISTER_INVITE_CODE)}
+    with engine.connect() as connection:
+        required = bool(REGISTER_INVITE_CODE) or invite_hash(connection) is not None
+    return {"invite_required": required}
 
 
 @app.post("/api/auth/register")
 def register(request: Request, payload: RegisterInput):
     client_key = request.client.host if request.client else "unknown"
     _register_limit.check(client_key)
-    if REGISTER_INVITE_CODE and not compare_digest(
-        payload.invite_code.encode(), REGISTER_INVITE_CODE.encode()
-    ):
+    with engine.connect() as connection:
+        current_invite = invite_hash(connection)
+    if not matches_invite(payload.invite_code, current_invite, REGISTER_INVITE_CODE):
         raise HTTPException(status_code=403, detail="注册邀请码无效，请向管理员确认")
     password_hash = hash_password(payload.password)
     try:
         with engine.begin() as connection:
             # Serialize the quota check and insertion across concurrent registrations.
             connection.execute(text("SELECT pg_advisory_xact_lock(18276, 1)"))
+            if invite_hash(connection) != current_invite:
+                raise HTTPException(status_code=403, detail="注册邀请码已更新，请向管理员确认")
             count = connection.execute(
                 text("SELECT count(*) FROM app_users WHERE role = 'researcher'")
             ).scalar_one()
@@ -344,7 +348,7 @@ def login(request: Request, payload: LoginInput):
             raise HTTPException(status_code=401, detail="用户名或密码不正确")
 
     request.session.clear()
-    request.session.update({"user_id": row["id"]})
+    request.session.update({"user_id": row["id"], "reset_version": row["reset_version"]})
     return serialize_user(row)
 
 
@@ -383,9 +387,16 @@ def change_password(request: Request, payload: ChangePasswordInput, user: User):
     new_hash = hash_password(payload.new_password)
     try:
         with engine.begin() as connection:
+            connection.execute(text("SELECT pg_advisory_xact_lock(:id)"), {"id": user["id"]})
             updated = connection.execute(
-                text("SELECT change_own_password(:user_id, :password_hash)"),
-                {"user_id": user["id"], "password_hash": new_hash},
+                text("""
+                    SELECT CASE WHEN EXISTS (
+                        SELECT 1 FROM app_users WHERE id = :user_id AND password_hash = :previous
+                        AND reset_version = :version
+                    ) THEN change_own_password(:user_id, :password_hash) ELSE FALSE END
+                """),
+                {"user_id": user["id"], "password_hash": new_hash, "previous": row["password_hash"],
+                 "version": request.session.get("reset_version", 0)},
             ).scalar_one()
     except IntegrityError as error:
         raise http_database_error(error) from error
@@ -394,8 +405,7 @@ def change_password(request: Request, payload: ChangePasswordInput, user: User):
         request.session.clear()
         raise HTTPException(status_code=401, detail="登录状态已失效")
 
-    request.session.clear()
-    request.session.update({"user_id": user["id"]})
+    # Preserve the reset version from the authenticated session.
     return {"status": "ok"}
 
 
@@ -579,6 +589,7 @@ def update_researcher(researcher_id: int, payload: ResearcherPatch, user: Admin)
         raise http_database_error(error) from error
 
 
+app.include_router(accounts_router)
 app.include_router(projects_router)
 
 

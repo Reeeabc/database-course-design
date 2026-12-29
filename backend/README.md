@@ -28,6 +28,7 @@ psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f
 - `backend/sql/005_account_self_service_and_leader_idx.sql`：补充 `projects(leader_id)` 索引、新增 `change_own_password(BIGINT, VARCHAR)` 安全函数并授予 `research_app` 执行权。
 - `backend/sql/006_realtime_notify_triggers.sql`：在 `departments / researchers / projects / closures` 补齐语句级 `AFTER INSERT/UPDATE/DELETE` 触发器，于事务提交时通过 `pg_notify('research_changes', ...)` 广播变更事件。
 - [007_seed_employee_numbers.sql](sql/007_seed_employee_numbers.sql) 仅适用于导入过旧演示数据的库。按原部门代码、入职年份和部门当年三位流水修正 6 人的工号。旧工号、姓名、部门代码和入职日期须同时匹配，已修改的档案请单独核对。保留返回的人员 ID 和新旧工号以便回退。项目负责人、登录用户名和账号绑定保持不变。
+- [008_account_management.sql](sql/008_account_management.sql) 在升级 API 前执行，新增账号重置版本、注册配置表及两个受限管理函数。既有账号版本初始为 0，初次迁移不会更换密码或邀请码。回退旧程序可保留新增结构，但旧版本会忽略重置版本并改用环境邀请码，回退前应先更新环境邀请码并轮换会话密钥。
 
 ## 配置与启动
 
@@ -38,12 +39,12 @@ API 读取进程环境变量。按[本机开发说明](../README.md#本机开发
 - `SESSION_SECURE`：本机 HTTP 开发用 `false`，启用 HTTPS 后设为 `true`。
 - `SESSION_MAX_AGE_SECONDS`：会话有效期（秒，可选，默认 `28800` 即 8 小时）。
 - `APP_ORIGIN`：允许的前端 Origin。开发默认允许 `http://localhost:5173` 和 `http://127.0.0.1:5173`。云端应设置为正式 HTTPS 域名。
-- `REGISTER_INVITE_CODE` 控制自助注册。未设置或空字符串时开放注册，非空时校验去掉首尾空白、最长 128 字符的共享邀请码。纯空白配置会阻止启动。公网应使用随机邀请码，单独分发，轮换后重建 API 容器。
+- `REGISTER_INVITE_CODE` 提供初始邀请码。未设置或空字符串时开放注册，非空时校验去掉首尾空白、最长 128 字符的共享邀请码。纯空白配置会阻止启动。公网应使用随机邀请码并单独分发。网页首次设置后只认数据库中的 scrypt 摘要，重启不恢复旧码。
 - `MAX_RESEARCHER_ACCOUNTS` 为正整数，默认 200。统计全部科研人员账号（含停用和已由命令行绑定的账号），不统计管理员和未绑定的人员档案。仅限制自助注册，管理员的离线维护命令保留原权限。
 
 ### 登录与注册保护
 
-前端在切换至注册页时读取 `GET /api/auth/registration-config`，只返回布尔字段 `invite_required`，不缓存。启用时 `POST /api/auth/register` 必须提交 `invite_code`，缺失或不匹配在密码计算前返回 `403`。注册事务先取 PostgreSQL 事务级咨询锁，再计数并调用原注册函数，名额已满返回 `403`。不需要新增表、授权或迁移。
+前端在切换至注册页时读取 `GET /api/auth/registration-config`，只返回布尔字段 `invite_required`，不缓存。启用时 `POST /api/auth/register` 必须提交 `invite_code`，缺失或不匹配在密码计算前返回 `403`。注册事务与换码共用 PostgreSQL 事务级咨询锁。取得锁后再次核对通过验证的摘要，再计数并调用原注册函数，期间发生换码或名额已满均返回 `403`。
 
 - 应用按客户端 IP 分别限制登录 30 次/分钟、注册 15 次/分钟。代理层也需限流，且必须覆盖客户端传来的转发头，仅信任已知代理地址。
 - 同一用户名同时只允许一次验证。连续失败 5 次后锁定 30 秒，此后再次失败依次等待 60、120、240、300 秒。成功或 15 分钟无新失败后重置。限流与锁定均返回 `429`，应用附带 `Retry-After` 秒数。未知用户名也执行密码校验。
@@ -86,6 +87,14 @@ python -m app.accounts upsert linzhiyuan --role researcher --employee-no XXGL202
 **先核对用户名和工号。** `upsert` 对同名账号会重设密码、更新角色和人员绑定，并重新启用账号。仅在专用管理会话中设置数据库所有者连接，示例见[首次登录](../README.md#4-首次登录)。
 
 命令行设置的密码长度为 12 至 512 个字符，首尾空白也是密码的一部分。所有密码均以带随机盐的 `scrypt` 哈希存储。
+
+## 网页账号管理
+
+管理员在「账号管理」中按姓名、用户名、工号、部门或状态查找人员。重置密码和修改邀请码均需输入管理员当前密码，每个管理员每分钟最多确认 15 次。应用角色对 `app_users` 和 `registration_settings` 均无直接写权限。管理函数分别核对管理员身份和操作目标。
+
+- `GET /api/auth/admin/accounts` 返回科研人员及账号绑定、启用状态、是否需要邀请码和网页最后换码时间，不返回任何密码或邀请码摘要。
+- `POST /api/auth/admin/accounts/{account_id}/reset-password` 接收 `researcher_id`、`current_password` 和 `new_password`。只允许重置绑定匹配且已启用的科研人员账号，长度为 8–512 个字符。重置后增加 `reset_version`，旧会话下次请求时失效。
+- `PUT /api/auth/admin/registration-invite` 接收 `current_password` 和 `invite_code`，去掉首尾空白后为 8–128 个字符。不能通过空值关闭验证。新码即时生效，保存后不可回查。
 
 ## API
 

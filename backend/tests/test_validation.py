@@ -515,7 +515,7 @@ class ValidationTests(TestCase):
 
         # Valid change calls change_own_password with untrimmed new password hash
         read_ctx, _ = _mock_tx([_FakeResult({"password_hash": current_hash, "is_active": True})])
-        write_ctx, write_conn = _mock_tx([_FakeResult(scalar=True)])
+        write_ctx, write_conn = _mock_tx([_FakeResult(), _FakeResult(scalar=True)])
         with (
             patch.object(main_module.engine, "connect", return_value=read_ctx),
             patch.object(main_module.engine, "begin", return_value=write_ctx),

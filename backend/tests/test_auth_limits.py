@@ -124,6 +124,8 @@ class RegistrationTests(TestCase):
             title="讲师", department_id=1,
         )
         self.enterContext(patch.object(main, "_register_limit", IpLimit(15)))
+        self.enterContext(patch.object(main.engine, "connect"))
+        self.invite = self.enterContext(patch.object(main, "invite_hash", return_value=None))
 
     @patch.object(main, "REGISTER_INVITE_CODE", "测试邀请")
     @patch.object(main, "hash_password")

@@ -4,7 +4,7 @@
 
 指导书第 72 张表为“科研项目基本情况表”（ResearchProjects_Info）。原表同时保存部门名称、负责人信息、项目基本信息和结题评价。本设计将部门与人员档案独立维护，将项目基本信息和结题记录分开存储，并以主键、外键保持关联。
 
-本说明按最终实现中的 8 张表撰写：`departments`、`researchers`、`researcher_no_counters`、`project_no_counters`、`projects`、`closures`、`audit_history` 及 `app_users`（其中 `project_no_counters` 为无外键依赖的独立日流水计数表，E-R 图中仅绘出存在外键关联的 7 个实体）。实现 DDL（[001_schema.sql](../../backend/sql/001_schema.sql)）是字段名和约束的最终依据。可用的报告截图请另存到 evidence/，不要用示意图冒充实际运行证据。
+本说明按最终实现中的 9 张表撰写：`departments`、`researchers`、`researcher_no_counters`、`project_no_counters`、`projects`、`closures`、`audit_history`、`app_users` 及 `registration_settings`（其中 `project_no_counters` 和 `registration_settings` 无外键依赖，E-R 图中仅绘出存在外键关联的 7 个实体）。实现 DDL（[001_schema.sql](../../backend/sql/001_schema.sql)）是字段名和约束的最终依据。可用的报告截图请另存到 evidence/，不要用示意图冒充实际运行证据。
 
 ## 函数依赖与 3NF 推导
 
@@ -28,7 +28,8 @@
 | projects | project_no | department_id 引用 departments.id；leader_id 引用 researchers.id；保存项目业务字段 |
 | closures | project_no | project_no 引用 projects.project_no；保存项目结题与四态审计状态（空/待审/通过/未通过） |
 | audit_history | id | project_no 引用 projects.project_no；保存审计状态变更记录 |
-| app_users | id | researcher_id 唯一引用 researchers.id；保存登录名、密码摘要、角色（admin/researcher）和启用状态 |
+| app_users | id | researcher_id 唯一引用 researchers.id；保存登录名、密码摘要、角色（admin/researcher）、启用状态和密码重置版本 |
+| registration_settings | singleton | 仅允许一条注册配置，保存邀请码摘要和修改时间 |
 
 各关系的主键决定该行的非键属性，避免以非键属性决定同一关系中的其他非键属性，因此全部关系均满足 3NF（且均满足 BCNF）：
 
@@ -77,7 +78,7 @@ closures 保存当前经费审计状态（`audit_status`：`NULL` 表示未申�
 - 科研人员可浏览全站信息、在个人中心维护本人联系电话与电子邮箱及修改本人密码；可新建本人负责的项目、在未提交待审（`NULL`）或被驳回（`fail`）状态下编辑本人项目基本信息，并提交或重提结题申请（仅允许 `未申请 / 待审计`，`grade` 与 `evaluation` 对科研人员只读）。系统内不提供直接新增人员入口，统一通过未登录页面注册。
 - 管理员不可注册，由数据库所有者通过 `app.accounts` 命令行发放，支持在账号设置弹窗修改本人密码（12–512 位）；可编辑部门、已有科研人员及全部项目信息，并对已提交为 `待审计` 的项目审核为 `已通过` 或 `未通过`，亦可将 `已通过` 项目复核更新为 `未通过`（不可跳过待审计直接判通过）。
 
-在账号与最小权限边界上，`research_app` 不具备 `app_users` 写权限和 `researchers` 直接插入权限；未登录页面的科研人员自助注册通过 `SECURITY DEFINER` 函数 `register_researcher_account(...)` 原子调用 `next_employee_no(department_id)` 生成 `{部门代码}{YYYY}{001}` 工号，并强制以 `role = 'researcher'` 写入关联账号，杜绝越权注册管理员；个人中心自助修改密码通过 `SECURITY DEFINER` 函数 `change_own_password(p_user_id, p_password_hash)` 仅更新已启用账号的密码摘要，避免向应用角色开放 `app_users` 直接 `UPDATE` 权限。系统管理员仍仅由数据库所有者运行 `app.accounts` CLI 创建。此外，在 `projects(leader_id)` 建立索引 `projects_leader_idx`，支撑“仅看我的项目”筛选及科研人员按负责人统计查询。
+在账号与最小权限边界上，`research_app` 不具备 `app_users` 写权限和 `researchers` 直接插入权限；未登录页面的科研人员自助注册通过 `SECURITY DEFINER` 函数 `register_researcher_account(...)` 原子调用 `next_employee_no(department_id)` 生成 `{部门代码}{YYYY}{001}` 工号，并强制以 `role = 'researcher'` 写入关联账号，杜绝越权注册管理员；个人中心自助修改密码通过 `SECURITY DEFINER` 函数 `change_own_password(p_user_id, p_password_hash)` 仅更新已启用账号的密码摘要，避免向应用角色开放 `app_users` 直接 `UPDATE` 权限。管理员通过 `reset_researcher_password` 重置所选科研人员的密码并递增会话校验版本，通过 `set_registration_invite` 设置注册邀请码摘要。应用角色只能读取注册配置并调用受限函数。系统管理员仍仅由数据库所有者运行 `app.accounts` CLI 创建。此外，在 `projects(leader_id)` 建立索引 `projects_leader_idx`，支撑“仅看我的项目”筛选及科研人员按负责人统计查询。
 
 ## E-R 模型与报告截图
 

@@ -7,7 +7,7 @@ from .db import engine
 
 
 USER_CONTEXT_SELECT = """
-    SELECT u.id, u.username, u.password_hash, u.role, u.is_active,
+    SELECT u.id, u.username, u.password_hash, u.role, u.is_active, u.reset_version,
            u.researcher_id, r.name AS researcher_name, r.employee_no,
            r.department_id, d.name AS department_name,
            r.title, r.email, r.phone
@@ -44,6 +44,7 @@ def current_user(request: Request) -> dict:
     if (
         not row
         or not row["is_active"]
+        or request.session.get("reset_version", 0) != row["reset_version"]
         or row["role"] not in ("admin", "researcher")
         or (row["role"] == "researcher" and row["researcher_id"] is None)
     ):

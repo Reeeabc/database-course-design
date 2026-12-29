@@ -293,6 +293,7 @@ CREATE TABLE IF NOT EXISTS app_users (
     role VARCHAR(16) NOT NULL CHECK (role IN ('admin', 'researcher')),
     researcher_id BIGINT UNIQUE REFERENCES researchers(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    reset_version BIGINT NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT app_users_role_researcher_match CHECK (
@@ -391,6 +392,59 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION change_own_password(BIGINT, VARCHAR) FROM PUBLIC;
+
+-- No row means the initial environment setting still applies.
+CREATE TABLE IF NOT EXISTS registration_settings (
+    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    invite_hash VARCHAR(255) NOT NULL CHECK (btrim(invite_hash) <> ''),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE OR REPLACE FUNCTION reset_researcher_password(
+    p_admin_id BIGINT, p_account_id BIGINT, p_researcher_id BIGINT, p_hash VARCHAR
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM public.app_users
+                   WHERE id = p_admin_id AND role = 'admin' AND is_active)
+       OR p_hash IS NULL OR btrim(p_hash) = '' THEN
+        RETURN FALSE;
+    END IF;
+    -- Serialize with self-service changes for the same account.
+    PERFORM pg_advisory_xact_lock(p_account_id);
+    UPDATE public.app_users
+    SET password_hash = p_hash, updated_at = now(), reset_version = reset_version + 1
+    WHERE id = p_account_id AND researcher_id = p_researcher_id
+      AND role = 'researcher' AND is_active;
+    RETURN FOUND;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION set_registration_invite(p_admin_id BIGINT, p_hash VARCHAR)
+RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM public.app_users
+                   WHERE id = p_admin_id AND role = 'admin' AND is_active)
+       OR p_hash IS NULL OR btrim(p_hash) = '' THEN
+        RETURN FALSE;
+    END IF;
+    -- Share the registration lock so an old code cannot be used after rotation.
+    PERFORM pg_advisory_xact_lock(18276, 1);
+    INSERT INTO public.registration_settings (invite_hash) VALUES (p_hash)
+    ON CONFLICT (singleton) DO UPDATE
+        SET invite_hash = EXCLUDED.invite_hash, updated_at = now();
+    RETURN TRUE;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION reset_researcher_password(BIGINT, BIGINT, BIGINT, VARCHAR) FROM PUBLIC;
+REVOKE ALL ON FUNCTION set_registration_invite(BIGINT, VARCHAR) FROM PUBLIC;
 
 CREATE OR REPLACE FUNCTION notify_research_change()
 RETURNS TRIGGER
