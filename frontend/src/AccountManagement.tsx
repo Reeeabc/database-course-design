@@ -14,9 +14,9 @@ type Account = {
   name: string;
   employee_no: string;
   department_name: string;
-  account_id: number | null;
-  username: string | null;
-  is_active: boolean | null;
+  account_id: number;
+  username: string;
+  is_active: boolean;
 };
 type Directory = {
   items: Account[];
@@ -28,10 +28,10 @@ type Action =
   | { kind: "reset"; account: Account }
   | { kind: "status"; account: Account; nextActive: boolean };
 
-const filters = ["全部", "已启用", "已停用", "未开通"] as const;
+const filters = ["全部", "已启用", "已停用"] as const;
 const options = filters.map((value) => ({ value, label: value }));
-const statusOf = (item: Account) => item.account_id === null ? "未开通" : item.is_active ? "已启用" : "已停用";
-const statusClass = (item: Account) => item.account_id === null ? "status-none" : item.is_active ? "status-pass" : "status-fail";
+const statusOf = (item: Account) => item.is_active ? "已启用" : "已停用";
+const statusClass = (item: Account) => item.is_active ? "status-pass" : "status-fail";
 
 export default function AccountManagement({ version, notify }: {
   version: number;
@@ -76,7 +76,7 @@ export default function AccountManagement({ version, notify }: {
               </div>
             </div>
           </div>
-          {rows.length === 0 ? <Empty title="未找到科研人员" description="请检查搜索内容或调整账号状态筛选。" /> : (
+          {rows.length === 0 ? <Empty title="未找到科研人员账号" description="请检查搜索内容或调整账号状态筛选。" /> : (
             <>
               <div className="table-scroll" tabIndex={0} role="region" aria-label="科研人员账号列表">
                 <table aria-label="科研人员账号">
@@ -86,18 +86,16 @@ export default function AccountManagement({ version, notify }: {
                   </tr></thead>
                   <tbody>
                     {rows.slice((current - 1) * size, current * size).map((item) => (
-                      <tr key={item.researcher_id}>
+                      <tr key={item.account_id}>
                         <td><span className="leader"><span className="avatar-small" aria-hidden="true">{item.name[0]}</span>
                           <strong>{item.name}</strong></span></td>
-                        <td className="account-login">{item.username ?? "—"}</td>
+                        <td className="account-login">{item.username}</td>
                         <td className="table-code">{item.employee_no}</td>
                         <td>{item.department_name}</td>
                         <td><span className={`status ${statusClass(item)}`}>
                           <span className="status-dot" aria-hidden="true" />{statusOf(item)}</span></td>
-                        <td className={`table-actions${item.account_id === null ? " account-actions-empty" : ""}`}>
-                          {item.account_id === null ? (
-                            <span className="empty-value" title="尚未开通登录账号">—</span>
-                          ) : item.is_active ? (
+                        <td className="table-actions">
+                          {item.is_active ? (
                             <div className="account-row-actions">
                               <Button size="sm" variant="secondary" className="account-action-reset"
                                 aria-label={`重置密码：${item.name}`}

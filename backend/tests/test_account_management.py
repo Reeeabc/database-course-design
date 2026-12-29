@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
@@ -165,3 +165,22 @@ class AccountManagementTests(TestCase):
                 auth.current_user(SimpleNamespace(session=session))
             self.assertEqual(error.exception.status_code, 401)
             self.assertEqual(session, {})
+
+    def test_list_accounts_only_queries_provisioned_researcher_accounts(self):
+        response = Response()
+        row = {
+            "researcher_id": 2, "name": "林知远", "employee_no": "XXGL2021001",
+            "department_name": "信息管理系", "account_id": 7, "username": "linzhiyuan", "is_active": True,
+        }
+        with patch.object(management.engine, "connect") as connect:
+            conn = connect.return_value.__enter__.return_value
+            list_result = SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: [row]))
+            invite_result = SimpleNamespace(scalar_one_or_none=lambda: None)
+            conn.execute.side_effect = [list_result, invite_result]
+            body = management.list_accounts(response, {"id": 1})
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertEqual(body["items"], [row])
+        sql = str(conn.execute.call_args_list[0].args[0])
+        self.assertNotIn("LEFT JOIN", sql)
+        self.assertIn("FROM app_users u", sql)
+        self.assertIn("WHERE u.role = 'researcher'", sql)

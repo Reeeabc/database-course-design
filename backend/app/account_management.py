@@ -69,9 +69,10 @@ def list_accounts(response: Response, admin: Admin):
         rows = connection.execute(text("""
             SELECT r.id AS researcher_id, r.name, r.employee_no, d.name AS department_name,
                    u.id AS account_id, u.username, u.is_active
-            FROM researchers r
+            FROM app_users u
+            JOIN researchers r ON r.id = u.researcher_id
             JOIN departments d ON d.id = r.department_id
-            LEFT JOIN app_users u ON u.researcher_id = r.id AND u.role = 'researcher'
+            WHERE u.role = 'researcher'
             ORDER BY d.id, r.employee_no
         """)).mappings().all()
         changed = connection.execute(text("SELECT updated_at FROM registration_settings")).scalar_one_or_none()

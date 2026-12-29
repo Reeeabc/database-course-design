@@ -93,9 +93,9 @@ python -m app.accounts upsert linzhiyuan --role researcher --employee-no XXGL202
 
 ## 网页账号管理
 
-管理员在桌面端点击「账号管理」，手机端点击底部「账号」，进入 `/accounts`。可按姓名、用户名、工号或部门搜索，也可筛选「已启用」「已停用」「未开通」。未开通表示档案尚未绑定账号，需使用[账号工具](#管理员和科研人员账号)绑定已有工号。重置密码、启用或停用科研人员账号和修改邀请码均需输入管理员当前密码，每个管理员每分钟最多确认 15 次。应用角色对 `app_users` 和 `registration_settings` 均无直接写权限。管理函数分别核对管理员身份和操作目标。
+管理员在桌面端点击「账号管理」，手机端点击底部「账号」，进入 `/accounts`。列表仅展示已开通登录账号的科研人员，可按姓名、用户名、工号或部门搜索，也可筛选「已启用」「已停用」。演示库等尚未绑定账号的档案仍需使用[账号工具](#管理员和科研人员账号)绑定已有工号。重置密码、启用或停用科研人员账号和修改邀请码均需输入管理员当前密码，每个管理员每分钟最多确认 15 次。应用角色对 `app_users` 和 `registration_settings` 均无直接写权限。管理函数分别核对管理员身份和操作目标。
 
-- `GET /api/auth/admin/accounts` 返回科研人员及账号绑定、启用状态、是否需要邀请码和网页最后换码时间，不返回任何密码或邀请码摘要。
+- `GET /api/auth/admin/accounts` 返回已开通登录账号的科研人员及启用状态、是否需要邀请码和网页最后换码时间，不返回任何密码或邀请码摘要。
 - `POST /api/auth/admin/accounts/{account_id}/reset-password` 接收 `researcher_id`、`current_password` 和 `new_password`。只允许重置绑定匹配且已启用的科研人员账号，长度为 8–512 个字符。重置后增加 `reset_version`，旧会话下次请求时失效。
 - `PATCH /api/auth/admin/accounts/{account_id}/status` 接收 `researcher_id`、`is_active`（严格布尔值）和 `current_password`。仅允许启停绑定匹配的科研人员账号，不改变原用户名、密码哈希、人员绑定及项目数据；状态切换时递增 `reset_version`，停用后立即拒绝登录和旧会话访问，重新启用后旧会话也不会恢复。
 - `PUT /api/auth/admin/registration-invite` 接收 `current_password` 和 `invite_code`，去掉首尾空白后为 8–128 个字符。不能通过空值关闭验证。新码即时生效，保存后不可回查。
