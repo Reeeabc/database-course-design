@@ -512,6 +512,47 @@ def update_department(department_id: int, payload: DepartmentPatch, user: Admin)
         raise http_database_error(error) from error
 
 
+@app.delete("/api/departments/{department_id}")
+def delete_department(department_id: int, user: Admin):
+    try:
+        with engine.begin() as connection:
+            current = connection.execute(
+                text("SELECT id, name FROM departments WHERE id = :id FOR UPDATE"),
+                {"id": department_id},
+            ).mappings().first()
+            if not current:
+                raise HTTPException(status_code=404, detail="未找到该部门")
+            project_count = connection.execute(
+                text("SELECT count(*) FROM projects WHERE department_id = :id"),
+                {"id": department_id},
+            ).scalar_one()
+            researcher_count = connection.execute(
+                text("SELECT count(*) FROM researchers WHERE department_id = :id"),
+                {"id": department_id},
+            ).scalar_one()
+            if project_count or researcher_count:
+                reasons = []
+                if project_count:
+                    reasons.append(f"{project_count} 个科研项目")
+                if researcher_count:
+                    reasons.append(f"{researcher_count} 名科研人员")
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"该部门仍关联 {'、'.join(reasons)}，无法删除",
+                )
+            connection.execute(
+                text("DELETE FROM departments WHERE id = :id"),
+                {"id": department_id},
+            )
+        return {
+            "status": "ok",
+            "id": current["id"],
+            "name": current["name"],
+        }
+    except IntegrityError as error:
+        raise http_database_error(error, deleting=True) from error
+
+
 @app.get("/api/researchers")
 def list_researchers(user: User, include_project_stats: bool = False):
     stats_columns = ""

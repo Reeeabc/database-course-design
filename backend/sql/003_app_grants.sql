@@ -1,7 +1,8 @@
 -- Run as the database owner after creating the research_app login role.
 GRANT CONNECT ON DATABASE research_projects TO research_app;
 GRANT USAGE ON SCHEMA public TO research_app;
-GRANT SELECT, INSERT, UPDATE ON departments, projects, closures TO research_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON departments, projects TO research_app;
+GRANT SELECT, INSERT, UPDATE ON closures TO research_app;
 GRANT SELECT, UPDATE ON researchers TO research_app;
 GRANT SELECT ON app_users TO research_app;
 GRANT SELECT ON audit_history TO research_app;

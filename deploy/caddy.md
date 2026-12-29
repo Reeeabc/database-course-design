@@ -15,7 +15,7 @@ docker compose --profile admin-tools config --quiet
 docker compose up -d --wait db
 ```
 
-已有数据库请先备份并验证恢复，按[已有数据库升级](../backend/README.md#已有数据库升级)补齐缺少的迁移。账号管理功能依赖 `008_account_management.sql` 与 `009_account_active_toggle.sql`，需在切换 API 版本前按顺序执行。
+已有数据库请先备份并验证恢复，按[已有数据库升级](../backend/README.md#已有数据库升级)补齐缺少的迁移。账号管理及删除功能依赖 `008_account_management.sql`、`009_account_active_toggle.sql` 与 `010_delete_grants.sql`，需在切换 API 版本前按顺序执行。
 
 ## 仅首次安装到空库时执行
 

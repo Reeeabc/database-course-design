@@ -9,7 +9,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
 from .api_common import InputModel, http_database_error, validate_merged_input
-from .auth import User
+from .auth import Admin, User
 from .db import engine
 
 
@@ -342,6 +342,25 @@ def update_project(project_no: str, payload: ProjectPatch, user: User):
         return project
     except IntegrityError as error:
         raise http_database_error(error) from error
+
+
+@router.delete("/{project_no}")
+def delete_project(project_no: str, user: Admin):
+    with engine.begin() as connection:
+        deleted = connection.execute(
+            text(
+                "DELETE FROM projects WHERE project_no = :project_no "
+                "RETURNING project_no, name"
+            ),
+            {"project_no": project_no},
+        ).mappings().first()
+        if not deleted:
+            raise HTTPException(status_code=404, detail="未找到该科研项目")
+    return {
+        "status": "ok",
+        "project_no": str(deleted["project_no"]).strip(),
+        "name": deleted["name"],
+    }
 
 
 @router.put("/{project_no}/closure")

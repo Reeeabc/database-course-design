@@ -18,7 +18,7 @@ psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f
 psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f backend/sql/003_app_grants.sql
 ```
 
-[授权脚本](sql/003_app_grants.sql)要求预先创建 `research_app` 角色。该角色可读写部门、项目和结题记录，对科研人员表只有查询和更新权限。审计历史、登录账号和注册配置三张表只允许直接查询。
+[授权脚本](sql/003_app_grants.sql)要求预先创建 `research_app` 角色。该角色可查询、新增、更新部门、项目和结题记录，可删除部门和科研项目（删除项目时由外键级联清理结题记录与审计历史，删除部门时受外键 `ON DELETE RESTRICT` 约束仅允许删除无关联记录的部门），对科研人员表只有查询和更新权限。审计历史、登录账号和注册配置三张表只允许直接查询。
 
 项目编号由 `next_project_no()` 按上海日期和四位日流水生成。科研人员注册、本人改密、管理员重置科研人员密码、启停科研人员账号和修改注册邀请码均通过[受限数据库函数](../docs/task3/3nf-design.md#账号管理与最小权限)写入。新建管理员仍需使用数据库所有者连接。
 
@@ -32,6 +32,7 @@ psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d research_projects -f
 - [007_seed_employee_numbers.sql](sql/007_seed_employee_numbers.sql) 仅适用于导入过旧演示数据的库。按原部门代码、入职年份和部门当年三位流水修正 6 人的工号。旧工号、姓名、部门代码和入职日期须同时匹配，已修改的档案请单独核对。保留返回的人员 ID 和新旧工号以便回退。项目负责人、登录用户名和账号绑定保持不变。
 - [008_account_management.sql](sql/008_account_management.sql) 在升级 API 前执行，新增账号重置版本、注册配置表及两个受限管理函数。既有账号版本初始为 0，初次迁移不会更换密码或邀请码。回退旧程序可保留新增结构，但旧版本会忽略重置版本并改用环境邀请码，回退前应先更新环境邀请码并轮换会话密钥。
 - [009_account_active_toggle.sql](sql/009_account_active_toggle.sql) 在升级 API 前执行，新增受限函数 `set_researcher_account_active` 并授予 `research_app` 执行权，不新增表或字段，可重复执行。回退至上一版 API 时无需撤销该函数，旧版仍按 `is_active` 与 `reset_version` 校验登录和会话。
+- [010_delete_grants.sql](sql/010_delete_grants.sql) 在升级 API 前执行，为 `research_app` 补充 `departments` 与 `projects` 表的 `DELETE` 权限，不改动表结构与外键约束，可重复执行；回退至上一版 API 时不影响既有功能。
 
 ## 配置与启动
 
@@ -105,11 +106,11 @@ python -m app.accounts upsert linzhiyuan --role researcher --employee-no XXGL202
 - [网页账号管理](#网页账号管理)包括账号列表、重置科研人员密码、启停科研人员账号和修改注册邀请码。四个接口均要求管理员权限，未登录返回 `401`，科研人员访问返回 `403`。
 - 健康与注册配置包括 `GET /api/health`（执行数据库查询后返回 `{"status":"ok"}`）和 `GET /api/auth/registration-config`（只返回 `invite_required`）。
 - 登录、自助注册与个人中心：`GET /api/auth/departments`（公开最小部门列表）、`POST /api/auth/register`、`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/change-password`（管理员 12–512 位、科研人员 8–512 位，保留首尾空格）、`PATCH /api/auth/profile`（仅科研人员自维护本人 `phone` 与 `email`）、`POST /api/auth/logout`。
-- 项目：`GET /api/projects`、`GET /api/projects/{project_no}`、`POST /api/projects`、`PATCH /api/projects/{project_no}`。
+- 项目：`GET /api/projects`、`GET /api/projects/{project_no}`、`POST /api/projects`、`PATCH /api/projects/{project_no}`、`DELETE /api/projects/{project_no}`（仅管理员，级联清理结题记录与审计历史）。
 - 结题与审计：`PUT /api/projects/{project_no}/closure`。
 - 审计历史：`GET /api/projects/{project_no}/audit-history`。
 - 总览：`GET /api/dashboard`（返回四态 `audit_counts` 及按审计通过且有实际结束日期统计的 `closed_count`）。
-- 部门与科研人员：`GET/POST /api/departments`、`PATCH /api/departments/{department_id}`、`GET /api/researchers`、`PATCH /api/researchers/{researcher_id}`（`POST /api/researchers` 统一禁用并返回 `403`，编辑人员时工号保持不变）。
+- 部门与科研人员：`GET/POST /api/departments`、`PATCH/DELETE /api/departments/{department_id}`（删除仅管理员且仅限无关联科研项目、科研人员及工号流水记录的部门，存在关联记录返回 `409`）、`GET /api/researchers`、`PATCH /api/researchers/{researcher_id}`（`POST /api/researchers` 统一禁用并返回 `403`，编辑人员时工号保持不变）。
 - 实时变更推送：`GET /api/events`（需登录，基于 PostgreSQL `LISTEN/NOTIFY` 的 SSE `text/event-stream`，进程内复用单条数据库监听连接并自动重连、发送心跳与限制最大订阅数）。
 
 ### 页面查询
@@ -121,7 +122,7 @@ python -m app.accounts upsert linzhiyuan --role researcher --employee-no XXGL202
 
 - 除健康检查、公开部门列表、注册配置与注册/登录接口外，所有业务读取及实时订阅（`GET /api/events`）均要求登录。
 - `researcher`（科研人员）可查看项目、部门及科研人员档案，通过 `PATCH /api/auth/profile` 更新本人联系方式及通过 `POST /api/auth/change-password` 修改本人密码；可新建本人负责的项目、在未申请或未通过状态编辑本人项目基本信息，并提交/重提结题申请（仅可选 `none / pending`，不可修改 `grade / evaluation`）；不能编辑部门或其他科研人员信息。
-- `admin`（系统管理员）可通过 `POST /api/auth/change-password` 修改本人密码（12–512 位），不可调用 `PATCH /api/auth/profile`（返回 `403`）；可管理科研人员账号和注册邀请码，维护部门、既有科研人员与全部项目，并按“必须先经待审计”规则执行 `pending -> pass / fail` 与 `pass -> fail` 审核。
+- `admin`（系统管理员）可通过 `POST /api/auth/change-password` 修改本人密码（12–512 位），不可调用 `PATCH /api/auth/profile`（返回 `403`）；可管理科研人员账号和注册邀请码，维护部门、既有科研人员与全部项目，删除科研项目及无关联记录的部门，并按“必须先经待审计”规则执行 `pending -> pass / fail` 与 `pass -> fail` 审核。
 - 注册（`POST /api/auth/register`）、管理员编辑人员（`PATCH /api/researchers/{id}`）与科研人员更新个人档案（`PATCH /api/auth/profile`）共享统一的邮箱格式校验规则。
 - 浏览器写入请求均受 `APP_ORIGIN` 同源校验保护，会话 Cookie 使用 `HttpOnly` 和 `SameSite=Lax`。
 

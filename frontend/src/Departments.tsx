@@ -1,13 +1,13 @@
 import { lazy, Suspense, useMemo, useState } from "react";
-import { money, type Department, type Dashboard } from "./api";
+import { api, ApiError, messageOf, money, send, type Department, type Dashboard } from "./api";
 import { DirectoryHeading } from "./components/ui/DirectoryHeading";
-import { DialogLoading } from "./components/ui/DialogFrame";
+import { DialogLoading, Modal } from "./components/ui/DialogFrame";
 import { PaginationBar } from "./components/ui/PaginationBar";
-import { Card, Empty, Input, Select, TableSkeleton, detailValue } from "./components/ui/primitives";
+import { Button, Card, Empty, ErrorNotice, Input, Select, TableSkeleton, detailValue } from "./components/ui/primitives";
 import { SegmentedControl, type SegmentedOption } from "./components/ui/SegmentedControl";
 import { type ToastTone } from "./components/ui/Toast";
 import { downloadCsv } from "./utils/exportCsv";
-import { ArrowDownUp, ArrowUpRight, LayoutGrid, List, Pencil, Search, X } from "lucide-react";
+import { ArrowDownUp, ArrowUpRight, LayoutGrid, List, Pencil, Search, Trash2, X } from "lucide-react";
 import { DepartmentCards, type DepartmentRow } from "./WorkspaceInsights";
 
 const DirectoryEditor = lazy(() => import("./DirectoryEditor"));
@@ -69,6 +69,7 @@ export default function Departments({
   const visibleCount = departmentRows.length;
   const hasFilter = Boolean(query);
   const [editing, setEditing] = useState<Department | "new" | null>(null);
+  const [deleting, setDeleting] = useState<DepartmentRow | null>(null);
 
   function exportDirectoryCsv() {
     downloadCsv(
@@ -161,6 +162,7 @@ export default function Departments({
               <DepartmentCards
                 items={pagedDepartments}
                 edit={admin ? setEditing : undefined}
+                onDelete={admin ? setDeleting : undefined}
                 onViewProjects={onViewDepartmentProjects}
               />
             ) : (
@@ -179,7 +181,9 @@ export default function Departments({
                       </tr>
                     </thead>
                     <tbody>
-                      {pagedDepartments.map(({ department, projectCount, totalBudget }) => (
+                      {pagedDepartments.map((row) => {
+                        const { department, projectCount, totalBudget } = row;
+                        return (
                         <tr key={department.id}>
                           <td><strong>{department.name}</strong></td>
                           <td className="table-code">{department.code}</td>
@@ -203,13 +207,29 @@ export default function Departments({
                           <td className="directory-remark">{detailValue(department.description)}</td>
                           {admin && (
                             <td className="table-actions">
-                              <button className="row-edit-button" onClick={() => setEditing(department)}>
-                                <Pencil size={13} strokeWidth={1.75} aria-hidden="true" /> 编辑
-                              </button>
+                              <div className="row-actions-group">
+                                <button
+                                  type="button"
+                                  className="row-edit-button"
+                                  onClick={() => setEditing(department)}
+                                  aria-label={`编辑${department.name}`}
+                                >
+                                  <Pencil size={13} strokeWidth={1.75} aria-hidden="true" /> 编辑
+                                </button>
+                                <button
+                                  type="button"
+                                  className="row-delete-button"
+                                  onClick={() => setDeleting(row)}
+                                  aria-label={`删除${department.name}`}
+                                >
+                                  <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" /> 删除
+                                </button>
+                              </div>
                             </td>
                           )}
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -259,6 +279,90 @@ export default function Departments({
           />
         </Suspense>
       )}
+      {deleting && admin && (
+        <DeleteDepartmentModal
+          row={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={(department) => {
+            setDeleting(null);
+            notify(`已删除部门「${department.name}」`, "success");
+            reload();
+          }}
+          onMissing={() => {
+            setDeleting(null);
+            notify("该部门已不存在，列表已更新", "info");
+            reload();
+          }}
+        />
+      )}
     </>
+  );
+}
+
+function DeleteDepartmentModal({
+  row,
+  onClose,
+  onDeleted,
+  onMissing,
+}: {
+  row: DepartmentRow;
+  onClose: () => void;
+  onDeleted: (department: Department) => void;
+  onMissing: () => void;
+}) {
+  const { department, projectCount } = row;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function confirmDelete() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/departments/${department.id}`, send("DELETE"));
+      onDeleted(department);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        onMissing();
+        return;
+      }
+      setError(messageOf(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="删除部门"
+      subtitle="仅允许删除无关联科研项目、科研人员及工号流水记录的部门。"
+      onClose={onClose}
+    >
+      <div className="form-body">
+        <div className="confirm-delete-body">
+          <div className="confirm-delete-card">
+            <strong>{department.name}</strong>
+            <div className="confirm-delete-meta">
+              <span>编号：{department.code}</span>
+              <span>办公地点：{department.office || "未填写"}</span>
+              <span>关联项目：{projectCount} 项</span>
+            </div>
+          </div>
+          <p className="confirm-delete-notice">
+            {projectCount > 0
+              ? `当前统计该部门仍关联 ${projectCount} 个科研项目，需先处理关联记录后方可删除。`
+              : "确认删除后该部门记录将永久清除且无法恢复；若仍存在科研人员或历史工号流水记录，系统将阻止删除。"}
+          </p>
+          {error && <ErrorNotice>{error}</ErrorNotice>}
+        </div>
+      </div>
+      <div className="modal-actions">
+        <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
+          取消
+        </Button>
+        <Button type="button" variant="danger" disabled={busy} onClick={confirmDelete}>
+          {busy ? "删除中…" : "确认删除"}
+        </Button>
+      </div>
+    </Modal>
   );
 }

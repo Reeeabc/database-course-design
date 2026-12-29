@@ -1,19 +1,22 @@
 import { useEffect, useState } from "react";
-import { ExternalLink, Pencil } from "lucide-react";
+import { ExternalLink, Pencil, Trash2 } from "lucide-react";
 import {
   api,
+  ApiError,
+  auditLabel,
   auditStatusOf,
   canEditProjectInfo,
   canManageClosure,
   isOwnProject,
   messageOf,
   money,
+  send,
   type History,
   type Project,
   type User,
 } from "./api";
-import { DialogFrame } from "./components/ui/DialogFrame";
-import { Badge, ErrorNotice, Status, detailValue } from "./components/ui/primitives";
+import { DialogFrame, Modal } from "./components/ui/DialogFrame";
+import { Badge, Button, ErrorNotice, Status, detailValue } from "./components/ui/primitives";
 
 const displayDate = (value: string | null | undefined) =>
   detailValue(value ? value.slice(0, 10).replaceAll("-", ".") : null);
@@ -34,6 +37,7 @@ export default function ProjectDetail({
   onClose,
   onEdit,
   onClosure,
+  onDelete,
 }: {
   project: Project;
   user: User;
@@ -41,6 +45,7 @@ export default function ProjectDetail({
   onClose: () => void;
   onEdit: () => void;
   onClosure: () => void;
+  onDelete?: () => void;
 }) {
   const isAdmin = user.role === "admin";
   const ownProject = isOwnProject(user, project);
@@ -246,6 +251,89 @@ export default function ProjectDetail({
           )}
         </div>
       </div>
+      {isAdmin && onDelete && (
+        <footer className="drawer-footer">
+          <span className="drawer-footer-note">仅管理员可删除项目</span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="drawer-delete-button"
+            onClick={onDelete}
+          >
+            <Trash2 size={14} strokeWidth={1.85} aria-hidden="true" />
+            删除项目
+          </Button>
+        </footer>
+      )}
     </DialogFrame>
+  );
+}
+
+export function DeleteProjectModal({
+  project,
+  onClose,
+  onDeleted,
+  onMissing,
+}: {
+  project: Project;
+  onClose: () => void;
+  onDeleted: (project: Project) => void;
+  onMissing: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const currentAudit = auditStatusOf(project);
+
+  async function confirmDelete() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/projects/${encodeURIComponent(project.project_no)}`, send("DELETE"));
+      onDeleted(project);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        onMissing();
+        return;
+      }
+      setError(messageOf(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="删除科研项目"
+      subtitle="删除后不可恢复，请核对项目信息后操作。"
+      onClose={onClose}
+    >
+      <div className="form-body">
+        <div className="confirm-delete-body">
+          <div className="confirm-delete-card">
+            <strong>{project.name}</strong>
+            <div className="confirm-delete-meta">
+              <span>编号：{project.project_no}</span>
+              <span>部门：{project.department_name}</span>
+              <span>负责人：{project.leader_name}</span>
+              <span>经费：{money(project.budget)} 万元</span>
+              <span>审计：{auditLabel[currentAudit]}</span>
+            </div>
+          </div>
+          <p className="confirm-delete-notice">
+            确认删除后，该项目基本信息以及关联的结题记录和全部审计历史将被永久清除，无法恢复。
+          </p>
+          {error && <ErrorNotice>{error}</ErrorNotice>}
+        </div>
+      </div>
+      <div className="modal-actions">
+        <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
+          取消
+        </Button>
+        <Button type="button" variant="danger" disabled={busy} onClick={confirmDelete}>
+          {busy ? "删除中…" : "确认删除"}
+        </Button>
+      </div>
+    </Modal>
   );
 }

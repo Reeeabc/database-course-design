@@ -19,10 +19,25 @@ def validate_email_address(value: str) -> str:
     return value
 
 
-def http_database_error(error: IntegrityError) -> HTTPException:
+def http_database_error(error: IntegrityError, *, deleting: bool = False) -> HTTPException:
     message = str(error.orig)
+    lower = message.lower()
     pgcode = getattr(error.orig, "pgcode", None) or getattr(error.orig, "sqlstate", None)
-    if "foreign key" in message.lower() or "violates foreign key" in message.lower():
+    is_fk_error = (
+        pgcode == "23503"
+        or "foreign key" in lower
+        or "violates foreign key" in lower
+        or "外键约束" in message
+    )
+    if deleting and is_fk_error:
+        if "projects_department_id_fkey" in message:
+            return HTTPException(status_code=409, detail="该部门仍有关联的科研项目，无法删除")
+        if "researchers_department_id_fkey" in message:
+            return HTTPException(status_code=409, detail="该部门仍有关联的科研人员，无法删除")
+        if "researcher_no_counters_department_id_fkey" in message:
+            return HTTPException(status_code=409, detail="该部门存在工号流水记录，无法删除")
+        return HTTPException(status_code=409, detail="该记录仍存在关联数据，无法删除")
+    if is_fk_error:
         return HTTPException(status_code=422, detail="所选部门、负责人或项目不存在")
     if "app_users_username_key" in message:
         return HTTPException(status_code=409, detail="该用户名已被注册")

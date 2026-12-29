@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Building2, ClipboardList, FlaskConical, LayoutDashboard, LogOut, ShieldCheck, Users } from "lucide-react";
-import { api, type Dashboard, type Department, type Page, type Project, type Researcher, type ResearcherWithStats, type User } from "./api";
+import { api, ApiError, type Dashboard, type Department, type Page, type Project, type Researcher, type ResearcherWithStats, type User } from "./api";
 import { DialogLoading } from "./components/ui/DialogFrame";
 import { ErrorNotice, TableSkeleton } from "./components/ui/primitives";
 import { SegmentedControl, type SegmentedOption } from "./components/ui/SegmentedControl";
@@ -16,6 +16,9 @@ const ProjectLedger = lazy(() => import("./ProjectLedger"));
 const Departments = lazy(() => import("./Departments"));
 const Researchers = lazy(() => import("./Researchers"));
 const ProjectDetail = lazy(() => import("./ProjectDetail"));
+const DeleteProjectModal = lazy(() =>
+  import("./ProjectDetail").then((module) => ({ default: module.DeleteProjectModal })),
+);
 const ProjectForm = lazy(() => import("./ProjectForms").then((module) => ({ default: module.ProjectForm })));
 const ClosureForm = lazy(() => import("./ProjectForms").then((module) => ({ default: module.ClosureForm })));
 const AccountManagement = lazy(() => import("./AccountManagement"));
@@ -44,7 +47,7 @@ export default function Workspace({
 }) {
   const navigate = useNavigate();
   const [selected, setSelected] = useState<Project | null>(null),
-    [form, setForm] = useState<"new" | "edit" | "closure" | null>(null),
+    [form, setForm] = useState<"new" | "edit" | "closure" | "delete" | null>(null),
     [highlightedNo, setHighlightedNo] = useState<string | null>(null),
     [scrolled, setScrolled] = useState(false),
     [searchOpen, setSearchOpen] = useState(false),
@@ -74,11 +77,14 @@ export default function Workspace({
           setSelected((current) => (current?.project_no === selectedNo ? fresh : current));
         }
       })
-      .catch(() => {
-        /* Keep currently displayed project detail if background sync fails */
+      .catch((error) => {
+        if (!controller.signal.aborted && error instanceof ApiError && error.status === 404) {
+          setSelected((current) => (current?.project_no === selectedNo ? null : current));
+          notify("该项目已被删除", "info");
+        }
       });
     return () => controller.abort();
-  }, [selectedNo, form, version]);
+  }, [selectedNo, form, version, notify]);
   const editingProject = form === "new" || form === "edit";
   const needsLookups = editingProject || searchOpen;
   const departmentList = useApiResource<Department[]>(
@@ -317,6 +323,25 @@ export default function Workspace({
               onClose={() => setSelected(null)}
               onEdit={() => setForm("edit")}
               onClosure={() => setForm("closure")}
+              onDelete={admin ? () => setForm("delete") : undefined}
+            />
+          )}
+          {form === "delete" && selected && admin && (
+            <DeleteProjectModal
+              project={selected}
+              onClose={() => setForm(null)}
+              onDeleted={(project) => {
+                setForm(null);
+                setSelected(null);
+                notify(`已删除项目「${project.name}」`, "success");
+                refresh();
+              }}
+              onMissing={() => {
+                setForm(null);
+                setSelected(null);
+                notify("该项目已不存在，列表已更新", "info");
+                refresh();
+              }}
             />
           )}
           {(form === "new" || form === "edit") && (

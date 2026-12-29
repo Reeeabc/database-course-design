@@ -618,3 +618,124 @@ class ValidationTests(TestCase):
         broker.unsubscribe(q2)
         q3 = broker.subscribe()
         broker.unsubscribe(q3)
+
+    def test_delete_routes_require_admin_dependency(self):
+        from app.auth import administrator
+
+        def collect_routes(route_list):
+            found = {}
+            for route in route_list:
+                if hasattr(route, "methods") and hasattr(route, "path"):
+                    found[(route.path, tuple(sorted(route.methods or ())))] = route
+                else:
+                    nested = getattr(route, "original_router", None) or getattr(route, "router", None)
+                    if nested is not None and hasattr(nested, "routes"):
+                        found.update(collect_routes(nested.routes))
+            return found
+
+        openapi_paths = main_module.app.openapi()["paths"]
+        self.assertIn("delete", openapi_paths["/api/projects/{project_no}"])
+        self.assertIn("delete", openapi_paths["/api/departments/{department_id}"])
+
+        routes = collect_routes(main_module.app.routes)
+        project_route = routes.get(("/api/projects/{project_no}", ("DELETE",)))
+        department_route = routes.get(("/api/departments/{department_id}", ("DELETE",)))
+        self.assertIsNotNone(project_route)
+        self.assertIsNotNone(department_route)
+        for route in (project_route, department_route):
+            dep_calls = [dep.call for dep in route.dependant.dependencies]
+            self.assertIn(administrator, dep_calls)
+
+    def test_delete_project_handles_success_and_missing(self):
+        ctx, conn = _mock_tx([_FakeResult({"project_no": "202602050001 ", "name": "可删项目"})])
+        with patch.object(projects_module.engine, "begin", return_value=ctx):
+            result = projects_module.delete_project("202602050001", ADMIN_USER)
+        self.assertEqual(
+            result,
+            {"status": "ok", "project_no": "202602050001", "name": "可删项目"},
+        )
+        sql, params = conn.execute.call_args.args
+        self.assertIn("DELETE FROM projects WHERE project_no = :project_no", str(sql))
+        self.assertEqual(params["project_no"], "202602050001")
+
+        missing_ctx, _ = _mock_tx([_FakeResult(None)])
+        with patch.object(projects_module.engine, "begin", return_value=missing_ctx):
+            with self.assertRaises(HTTPException) as err:
+                projects_module.delete_project("209901010001", ADMIN_USER)
+        self.assertEqual(err.exception.status_code, 404)
+
+    def test_delete_department_blocks_referenced_and_deletes_unreferenced(self):
+        # Missing department -> 404
+        ctx, _ = _mock_tx([_FakeResult(None)])
+        with patch.object(main_module.engine, "begin", return_value=ctx):
+            with self.assertRaises(HTTPException) as missing_err:
+                main_module.delete_department(999, ADMIN_USER)
+        self.assertEqual(missing_err.exception.status_code, 404)
+
+        # Referenced by projects and researchers -> 409 without executing DELETE
+        for proj_cnt, res_cnt, expected_text in (
+            (2, 0, "关联 2 个科研项目"),
+            (0, 3, "关联 3 名科研人员"),
+            (1, 2, "关联 1 个科研项目、2 名科研人员"),
+        ):
+            ctx, conn = _mock_tx([
+                _FakeResult({"id": 1, "name": "信息管理系"}),
+                _FakeResult(scalar=proj_cnt),
+                _FakeResult(scalar=res_cnt),
+            ])
+            with patch.object(main_module.engine, "begin", return_value=ctx):
+                with self.assertRaises(HTTPException) as conflict_err:
+                    main_module.delete_department(1, ADMIN_USER)
+            self.assertEqual(conflict_err.exception.status_code, 409)
+            self.assertIn(expected_text, conflict_err.exception.detail)
+            self.assertEqual(conn.execute.call_count, 3)
+
+        # Referenced by researcher_no_counters (DB FK restrict fallback) -> 409
+        class _FakePgError(Exception):
+            pgcode = "23503"
+
+        fk_exc = IntegrityError(
+            "DELETE FROM departments",
+            {"id": 5},
+            _FakePgError(
+                'update or delete on table "departments" violates foreign key constraint '
+                '"researcher_no_counters_department_id_fkey" on table "researcher_no_counters"'
+            ),
+        )
+        ctx, _ = _mock_tx([
+            _FakeResult({"id": 5, "name": "旧工号部门"}),
+            _FakeResult(scalar=0),
+            _FakeResult(scalar=0),
+            fk_exc,
+        ])
+        with patch.object(main_module.engine, "begin", return_value=ctx):
+            with self.assertRaises(HTTPException) as counter_err:
+                main_module.delete_department(5, ADMIN_USER)
+        self.assertEqual(counter_err.exception.status_code, 409)
+        self.assertIn("工号流水记录", counter_err.exception.detail)
+
+        # Non-delete FK error still maps to 422
+        insert_fk = IntegrityError(
+            "INSERT INTO projects",
+            {},
+            _FakePgError(
+                'insert or update on table "projects" violates foreign key constraint '
+                '"projects_department_id_fkey"'
+            ),
+        )
+        self.assertEqual(http_database_error(insert_fk).status_code, 422)
+        self.assertEqual(http_database_error(insert_fk, deleting=True).status_code, 409)
+
+        # Unreferenced department -> deleted successfully
+        ctx, conn = _mock_tx([
+            _FakeResult({"id": 8, "name": "新建筹备组"}),
+            _FakeResult(scalar=0),
+            _FakeResult(scalar=0),
+            _FakeResult(),
+        ])
+        with patch.object(main_module.engine, "begin", return_value=ctx):
+            result = main_module.delete_department(8, ADMIN_USER)
+        self.assertEqual(result, {"status": "ok", "id": 8, "name": "新建筹备组"})
+        delete_sql, delete_params = conn.execute.call_args_list[3].args
+        self.assertIn("DELETE FROM departments WHERE id = :id", str(delete_sql))
+        self.assertEqual(delete_params["id"], 8)

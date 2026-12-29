@@ -98,7 +98,7 @@ curl -fsS "https://$domain/api/auth/registration-config"
 
 在「账号管理」中点击「修改邀请码」，输入管理员当前密码并两次输入新码。新码去除首尾空白后须为 8 至 128 个字符。建议使用密码管理器生成并保存随机码。保存后立即生效，无需重建容器。网页不显示当前码，遗失后可再次更换。服务器 `.env.nginx` 里的 `REGISTER_INVITE_CODE` 仅提供初始值，首次网页设置后以数据库为准。公网编排仍要求保留非空初始配置。
 
-升级旧库时先按第 4 节备份并验证恢复，再由数据库所有者在新 API 启动前按顺序执行缺失的增量迁移（如 [008 迁移](../backend/sql/008_account_management.sql)、[009 迁移](../backend/sql/009_account_active_toggle.sql)）。自动发布不执行 SQL。回退旧版前注意[会话和邀请码兼容性](../backend/README.md#已有数据库升级)。
+升级旧库时先按第 4 节备份并验证恢复，再由数据库所有者在新 API 启动前按顺序执行缺失的增量迁移（如 [008 迁移](../backend/sql/008_account_management.sql)、[009 迁移](../backend/sql/009_account_active_toggle.sql)、[010 迁移](../backend/sql/010_delete_grants.sql)）。自动发布不执行 SQL。回退旧版前注意[会话和邀请码兼容性](../backend/README.md#已有数据库升级)。
 
 ## 4. 备份、恢复和版本回退
 
