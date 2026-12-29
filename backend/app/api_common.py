@@ -24,7 +24,7 @@ def http_database_error(error: IntegrityError, *, deleting: bool = False) -> HTT
     lower = message.lower()
     pgcode = getattr(error.orig, "pgcode", None) or getattr(error.orig, "sqlstate", None)
     is_fk_error = (
-        pgcode == "23503"
+        pgcode in ("23503", "23001")
         or "foreign key" in lower
         or "violates foreign key" in lower
         or "外键约束" in message

@@ -690,16 +690,16 @@ class ValidationTests(TestCase):
             self.assertIn(expected_text, conflict_err.exception.detail)
             self.assertEqual(conn.execute.call_count, 3)
 
-        # Referenced by researcher_no_counters (DB FK restrict fallback) -> 409
+        # Referenced by researcher_no_counters (DB FK restrict fallback, SQLSTATE 23001) -> 409
         class _FakePgError(Exception):
-            pgcode = "23503"
+            pgcode = "23001"
 
         fk_exc = IntegrityError(
             "DELETE FROM departments",
             {"id": 5},
             _FakePgError(
-                'update or delete on table "departments" violates foreign key constraint '
-                '"researcher_no_counters_department_id_fkey" on table "researcher_no_counters"'
+                'update or delete on table "departments" violates RESTRICT setting of foreign key '
+                'constraint "researcher_no_counters_department_id_fkey" on table "researcher_no_counters"'
             ),
         )
         ctx, _ = _mock_tx([
@@ -714,11 +714,18 @@ class ValidationTests(TestCase):
         self.assertEqual(counter_err.exception.status_code, 409)
         self.assertIn("工号流水记录", counter_err.exception.detail)
 
+        # Generic 23001 restrict violation without English wording still maps to 409 on delete
+        generic_restrict = IntegrityError("DELETE FROM departments", {}, _FakePgError("RESTRICT"))
+        self.assertEqual(http_database_error(generic_restrict, deleting=True).status_code, 409)
+
         # Non-delete FK error still maps to 422
+        class _FakeInsertFkError(Exception):
+            pgcode = "23503"
+
         insert_fk = IntegrityError(
             "INSERT INTO projects",
             {},
-            _FakePgError(
+            _FakeInsertFkError(
                 'insert or update on table "projects" violates foreign key constraint '
                 '"projects_department_id_fkey"'
             ),
